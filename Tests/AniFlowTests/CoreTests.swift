@@ -1,6 +1,13 @@
 import XCTest
 @testable import AniFlow
 final class CoreTests: XCTestCase {
+    func testReleaseVersionComparison() throws {
+        XCTAssertNil(ReleaseVersion(""))
+        XCTAssertNil(ReleaseVersion("invalid"))
+        XCTAssertEqual(ReleaseVersion("v0.3.2"), ReleaseVersion("0.3.2"))
+        XCTAssertLessThan(try XCTUnwrap(ReleaseVersion("v0.3.9")), try XCTUnwrap(ReleaseVersion("v0.10.0")))
+        XCTAssertEqual(ReleaseVersion("1.2"), ReleaseVersion("1.2.0"))
+    }
     func testPaletteIdentifiersAreUnique() {
         XCTAssertEqual(PaletteEntry.all.count, 187)
         XCTAssertEqual(Set(PaletteEntry.all.map { $0.id }).count, PaletteEntry.all.count)

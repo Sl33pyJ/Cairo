@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import ServiceManagement
 
 struct SeriesEditor: View {
     @EnvironmentObject var store: Store
@@ -46,7 +47,7 @@ struct SeriesEditor: View {
     }
 }
 private enum SettingsPage: String, CaseIterable, Identifiable {
-    case style = "Appearance", motion = "Motion", library = "Library", connections = "Connections", activity = "Activity", window = "Window"
+    case style = "Appearance", motion = "Motion", library = "Library", connections = "Connections", activity = "Activity", window = "Window", about = "About"
     var id: String { rawValue }
     var icon: String {
         switch self {
@@ -56,6 +57,7 @@ private enum SettingsPage: String, CaseIterable, Identifiable {
         case .connections: "point.3.connected.trianglepath.dotted"
         case .activity: "bell.badge"
         case .window: "macwindow"
+        case .about: "info.circle"
         }
     }
     var subtitle: String {
@@ -66,6 +68,7 @@ private enum SettingsPage: String, CaseIterable, Identifiable {
         case .connections: "External services and credentials."
         case .activity: "Release checks and notifications."
         case .window: "Window, sidebar and menu bar behavior."
+        case .about: "Version, updates and project information."
         }
     }
 }
@@ -102,6 +105,8 @@ struct SettingsView: View {
     @AppStorage("library.grid.density") private var density = "Comfortable"
     @AppStorage("library.grid.status") private var libraryStatus = "All"
     @AppStorage("library.grid.sort") private var librarySort = "Title"
+    @ObservedObject private var updates = AppUpdates.shared
+    @State private var githubToken = ""
     @State private var page: SettingsPage = .style
     var body: some View {
         VStack(spacing: 0) {
@@ -126,18 +131,12 @@ struct SettingsView: View {
                         Button {
                             page = item
                         } label: {
-                            Label(item.rawValue, systemImage: item.icon)
-                                .font(.system(size: 13, weight: page == item ? .semibold : .medium))
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.horizontal, 12).padding(.vertical, 11)
-                                .background(look.style.foreground.opacity(page == item ? 0.11 : 0), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                                .contentShape(Rectangle())
+                            SelectionRow(title: item.rawValue, icon: item.icon, selected: page == item)
                         }.buttonStyle(.plain)
                     }
                     Spacer()
                     Text("Changes save locally").font(.system(size: 10)).foregroundStyle(look.style.muted).padding(10)
                 }.padding(12).frame(width: 175).frame(maxHeight: .infinity, alignment: .top)
-                Rectangle().fill(look.style.foreground.opacity(0.08)).frame(width: 1)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
                         Text(page.rawValue).font(.system(size: 28, weight: .semibold)).tracking(-0.9)
@@ -146,7 +145,7 @@ struct SettingsView: View {
                         case .style, .motion:
                             AppearancePanel(embeddedPage: page == .style ? "Style" : "Motion")
                             Button("Reset appearance") {
-                                look.theme = .cinema; look.glass = true; look.bloom = true; look.resetMotion()
+                                look.theme = .cinema; look.glass = true; look.clearWindow = false; look.bloom = true; look.resetMotion()
                                 look.grain = true; look.opacity = 0.86; look.cardSurfaces = true; look.glowStrength = 0.65
                             }.buttonStyle(GlowButtonStyle())
                         case .library:
@@ -220,7 +219,45 @@ struct SettingsView: View {
                         Button("Finish connection") { if let url = URL(string: callback) { Task { await store.callback(url) } } }.disabled(callback.isEmpty)
                     }
 
+                        case .about:
+                            SettingsGroup("Cairo") {
+                                Text("Cairo \(updates.version)").font(.title2.bold())
+                                Text("Created by Sleepy Builds").foregroundStyle(look.style.muted)
+                                HStack {
+                                    Link("GitHub", destination: AppUpdates.repository)
+                                    Link("Release notes", destination: AppUpdates.repository.appendingPathComponent("releases"))
+                                    Link("Ko-fi", destination: URL(string: "https://ko-fi.com/sl33pyt0ast")!)
+                                }
+                            }
+                            SettingsGroup("App updates") {
+                                Toggle("Check automatically while Cairo is open", isOn: $updates.enabled)
+                                Picker("Check every", selection: $updates.intervalHours) {
+                                    ForEach([1, 3, 6, 12, 24, 72, 168], id: \.self) { Text("\($0) hours").tag($0) }
+                                }.disabled(!updates.enabled)
+                                Toggle("Include preview releases", isOn: $updates.previews)
+                                Button("Check for updates now") { Task { await updates.check() } }.disabled(updates.checking)
+                                Text(updates.checking ? "Checking GitHub…" : updates.message).font(.caption).foregroundStyle(look.style.muted)
+                                if let release = updates.available { Link("View release", destination: release.html_url) }
+                                Text("Private releases require a fine-grained GitHub token with read-only Contents access to Cairo. The token stays in Keychain.").font(.caption).foregroundStyle(look.style.muted)
+                                SecureField("GitHub read-only token", text: $githubToken)
+                                Button("Save token") {
+                                    do { try Vault.set("github-release-read", githubToken); status = "Token saved to Keychain." }
+                                    catch { status = error.localizedDescription }
+                                }
+                            }
                         case .window:
+                            SettingsGroup("Startup") {
+                                Toggle("Launch Cairo at login", isOn: Binding(
+                                    get: { updates.loginStatus == .enabled || updates.loginStatus == .requiresApproval },
+                                    set: { value in
+                                        do { try updates.setLogin(value) }
+                                        catch { status = error.localizedDescription }
+                                    }))
+                                if updates.loginStatus == .requiresApproval {
+                                    Text("Approve Cairo in System Settings → General → Login Items.").font(.caption)
+                                    Button("Open Login Items settings") { SMAppService.openSystemSettingsLoginItems() }
+                                }
+                            }
                             SettingsGroup("Sidebar") {
                                 Toggle("Show sidebar labels", isOn: $sidebarExpanded)
                                 Toggle("Show recent library", isOn: $recentLibrary)
@@ -260,7 +297,7 @@ struct SettingsView: View {
                 .strokeBorder(look.style.foreground.opacity(0.16), lineWidth: 0.8).allowsHitTesting(false))
             .preferredColorScheme(look.style.scheme).tint(accent)
             .onExitCommand { close() }
-            .onAppear { password = Vault.get("qbit-password"); initialPassword = password }
+            .onAppear { password = Vault.get("qbit-password"); initialPassword = password; githubToken = Vault.get("github-release-read") }
     }
     private func close() {
         if let onClose { onClose() } else { dismiss() }

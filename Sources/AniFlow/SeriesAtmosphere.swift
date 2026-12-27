@@ -77,8 +77,6 @@ struct SettingsGlass: View {
                         Image(nsImage: artwork).resizable().scaledToFill()
                             .frame(width: geo.size.width, height: geo.size.height).clipped()
                     }.opacity(look.artworkStrength)
-                } else {
-                    WithinWindowMaterial()
                 }
                 look.style.base.opacity(look.panelTint)
             } else {

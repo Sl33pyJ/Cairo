@@ -36,6 +36,8 @@ The preview animates captured Cairo windows with fictional sample artwork. It il
 - **Transfers** — Optionally connect a local qBittorrent Web UI to manage authorized transfers. Automatic downloads are off by default and configured per show.
 - **Connections** — Optional MyAnimeList watched-status sync, with credentials stored in macOS Keychain.
 - **Menu bar** — Optionally hide the Dock icon and use the menu-bar interface. Right-click for navigation and settings.
+- **Community** — Read linked AniList forum discussions or try The Anime Community widget. If the widget cannot load, Cairo returns to AniList discussions.
+- **Updates** — Check GitHub releases manually or on a schedule while Cairo is open. Open the release page to install an update.
 
 ## Install
 
@@ -61,10 +63,14 @@ Run the test suite with `swift test -c release`. The build script creates an ad 
 - **IINA:** Install IINA if you need its supported local formats. Launch from Cairo for position tracking. For an independently opened session, link the episode and configure IINA’s mpv `input-ipc-server` using the socket path copied from Settings → Library.
 - **qBittorrent:** Enable its Web UI, bind it to localhost, then enter its address and credentials in Settings → Connections. Remote connections require HTTPS. Enable auto-download only for shows you choose.
 - **MyAnimeList:** Create an API application at [MAL API configuration](https://myanimelist.net/apiconfig) with redirect URI `aniflow://oauth`. Enter the client ID in Connections and authorize. Watched status sync occurs after you explicitly mark an episode watched.
+- **Updates:** In Settings → About, choose a check interval and whether to include previews. Private GitHub repositories require a fine-grained token with read-only Contents access to Cairo. Save it in the token field to store it in Keychain.
+- **Login:** Enable Launch Cairo at login in Settings → Window. macOS may ask you to approve it in System Settings → General → Login Items.
 
 ## Appearance and motion
 
 Settings → Appearance includes palettes, glass surfaces, tint strength, artwork backdrops and backdrop resolution. Settings → Motion controls page, sidebar, hover and scroll effects, ambient light, refresh targets and battery saving.
+
+For a transparent window, enable Clear window background under Appearance → Materials. This removes the window's system blur and tint. Cards remain visible. For blurred glass, leave this option off and adjust Window tint strength. Settings tint strength controls the settings panel separately.
 
 Native controls and scrolling follow macOS scheduling and the display’s capabilities. The refresh target controls Cairo’s ambient animation. Reduce Motion and Reduce Transparency are respected. High-resolution artwork depends on the source image.
 

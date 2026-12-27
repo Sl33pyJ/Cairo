@@ -152,9 +152,12 @@ struct AppearancePanel: View {
             }
             PreferenceCard("Materials", icon: "square.on.square") {
                 Toggle("Glass surfaces", isOn: $look.glass)
+                Toggle("Clear window background", isOn: $look.clearWindow).disabled(!look.glass || reduceTransparency)
+                Text("Clear mode removes the window tint and system blur. Cards and text remain visible. Turn it off for blurred system glass.")
+                    .font(.caption).foregroundStyle(look.style.muted)
                 Toggle("Individual cards", isOn: $look.cardSurfaces)
-                EmberSlider(value: $look.opacity, label: "Window tint strength").disabled(!look.glass || reduceTransparency)
-                EmberSlider(value: $look.panelTint, range: 0.15...1, label: "Settings tint strength").disabled(!look.glass || reduceTransparency)
+                EmberSlider(value: $look.opacity, label: "Window tint strength").disabled(!look.glass || look.clearWindow || reduceTransparency)
+                EmberSlider(value: $look.panelTint, range: 0...1, label: "Settings tint strength").disabled(!look.glass || reduceTransparency)
                 Picker("Backdrop resolution", selection: $look.artworkQuality) {
                     Text("High").tag("High")
                     Text("Balanced").tag("Balanced")
@@ -162,7 +165,7 @@ struct AppearancePanel: View {
                 Toggle("Series artwork backdrop", isOn: $look.artworkBackdrop)
                 EmberSlider(value: $look.artworkStrength, range: 0...1, label: "Artwork visibility").disabled(!look.artworkBackdrop || reduceTransparency)
                 Toggle("Fine grain", isOn: $look.grain)
-                Text(reduceTransparency ? "Reduce Transparency is enabled in macOS." : "Glass uses native materials where available.")
+                Text(reduceTransparency ? "Reduce Transparency is enabled in macOS." : "Lower tint strength for more transparency. At zero, the window uses the system glass material without a color overlay.")
                     .font(.caption).foregroundStyle(look.style.muted)
             }
             PreferenceCard("Lighting", icon: "sun.max") {

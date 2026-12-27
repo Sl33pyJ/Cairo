@@ -7,7 +7,7 @@ import AppKit
     @StateObject private var mode = WindowMode()
     var body: some Scene {
         WindowGroup("Cairo", id: "main") {
-            MainWindowRoot().environmentObject(store).environmentObject(look).environmentObject(mode)
+            MainWindowRoot().onAppear { AppUpdates.shared.start() }.environmentObject(store).environmentObject(look).environmentObject(mode)
                 .preferredColorScheme(look.style.scheme).tint(look.style.accent)
                 .onOpenURL { url in Task { await store.callback(url) } }
                 .frame(minWidth: 920, minHeight: 650)
@@ -58,7 +58,6 @@ struct MainView: View {
                 else { compactSidebar.frame(width: 62) }
             }
             .transition(.opacity)
-            Rectangle().fill(look.style.foreground.opacity(0.08)).frame(width: 1)
             VStack(spacing: 0) {
                 HStack(spacing: 12) {
                     Button { withAnimation(look.sidebarAnimationIfAllowed(reduced: reduceMotion)) { sidebarVisible.toggle() } } label: { Image(systemName: "sidebar.left") }
@@ -262,7 +261,7 @@ struct MainView: View {
             }.font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
                 .buttonStyle(.plain).padding(20)
         }.frame(maxHeight: .infinity, alignment: .top)
-            .background(look.style.foreground.opacity(0.025))
+            .background(look.style.foreground.opacity(0.012))
     }
 }
 
@@ -305,9 +304,9 @@ private struct SidebarLabel: View {
         .background {
             if selected {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(look.style.foreground.opacity(0.10))
+                    .fill(look.style.foreground.opacity(0.17))
                     .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .strokeBorder(look.style.highlight.opacity(0.18), lineWidth: 0.8))
+                        .strokeBorder(look.style.highlight.opacity(0.38), lineWidth: 0.8))
                     .matchedGeometryEffect(id: "sidebar selection", in: namespace)
             }
         }
@@ -344,7 +343,7 @@ private struct RailIcon: View {
             .foregroundStyle(look.style.foreground.opacity(selected || hovering ? 1 : 0.62))
             .shadow(color: look.style.highlight.opacity(hovering && look.bloom ? look.glowStrength * 0.6 : 0), radius: 5)
             .frame(width: 42, height: 38)
-            .background(look.style.foreground.opacity(selected ? 0.12 : 0), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+            .background(look.style.foreground.opacity(selected ? 0.19 : 0), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
             .contentShape(Rectangle())
             .animation(look.controlAnimation, value: hovering)
             .animation(look.sidebarAnimation, value: selected)

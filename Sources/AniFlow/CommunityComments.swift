@@ -36,14 +36,13 @@ struct CommunityComments: View {
     @State private var anilistID: Int?
     @State private var failure: String?
     @State private var retry = UUID()
-    @State private var tacAvailable = false
-    @State private var tacStatus = "Checking The Anime Community…"
     @State private var useTAC = false
+    @State private var widgetFailure: String?
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(useTAC && tacAvailable ? "THE ANIME COMMUNITY" : "ANILIST COMMUNITY").font(.system(size: 10, weight: .bold)).tracking(1.5).foregroundStyle(.secondary)
+                    Text(useTAC ? "THE ANIME COMMUNITY" : "ANILIST COMMUNITY").font(.system(size: 10, weight: .bold)).tracking(1.5).foregroundStyle(.secondary)
                     Text("Comments").font(.title2.bold())
                 }
                 Spacer()
@@ -53,12 +52,17 @@ struct CommunityComments: View {
                 }.pickerStyle(.segmented).labelsHidden().frame(width: 220)
             }
             if let anilistID {
-                if useTAC && tacAvailable {
-                    TACWebView(anilistID: anilistID, episode: animeThread ? 0 : episode)
+                if useTAC {
+                    TACWebView(anilistID: anilistID, episode: animeThread ? 0 : episode) { reason in
+                        widgetFailure = reason
+                        useTAC = false
+                    }
                         .id("\(anilistID)-\(animeThread ? 0 : episode)-\(retry)")
                         .frame(height: 520).clipShape(RoundedRectangle(cornerRadius: 9))
                 } else {
-                    if !tacAvailable { Label(tacStatus, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.secondary) }
+                    if let widgetFailure {
+                        Label(widgetFailure, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.secondary)
+                    }
                     AniListDiscussion(anilistID: anilistID, episode: animeThread ? nil : episode)
                         .id("\(anilistID)-\(animeThread ? 0 : episode)-\(retry)")
                 }
@@ -69,31 +73,19 @@ struct CommunityComments: View {
                 ProgressView("Opening community discussion…").controlSize(.small).padding()
             }
             HStack {
-                Text(useTAC && tacAvailable ? "The Anime Community" : "Discussion source  ·  AniList").font(.caption).foregroundStyle(.secondary)
+                Text(useTAC ? "The Anime Community" : "Discussion source  ·  AniList").font(.caption).foregroundStyle(.secondary)
                 Spacer()
-                if tacAvailable {
-                    Button(useTAC ? "Use AniList" : "Use The Anime Community") { useTAC.toggle() }.font(.caption)
-                }
-                Button("Reload comments") { retry = UUID() }.font(.caption)
+                Button(useTAC ? "Use AniList" : "Use The Anime Community") {
+                    widgetFailure = nil
+                    useTAC.toggle()
+                }.font(.caption)
+                Button("Reload comments") { widgetFailure = nil; retry = UUID() }.font(.caption)
             }
         }.padding(16).frame(maxWidth: .infinity, alignment: .leading).librarySurface(radius: 12)
             .task(id: "\(series.malID)-\(retry)") {
                 failure = nil
                 do {
                     if anilistID == nil { anilistID = try await store.communityID(for: series) }
-                    var request = URLRequest(url: URL(string: "https://theanimecommunity.com/embed.js")!)
-                    request.timeoutInterval = 10
-                    do {
-                        let (data, response) = try await store.api.session.data(for: request)
-                        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-                        let isScript = !data.isEmpty && !(response.mimeType ?? "").contains("html")
-                        tacAvailable = (200..<300).contains(status) && isScript
-                        tacStatus = tacAvailable ? "The Anime Community is available." : "The Anime Community is unavailable (HTTP \(status)). Showing AniList discussions."
-                    } catch {
-                        tacAvailable = false
-                        tacStatus = "The Anime Community could not be reached. Showing AniList discussions."
-                    }
-                    useTAC = tacAvailable
                 }
                 catch { if !Task.isCancelled { failure = error.localizedDescription } }
             }
@@ -103,10 +95,12 @@ struct CommunityComments: View {
 private struct TACWebView: NSViewRepresentable {
     let anilistID: Int
     let episode: Int
-    func makeCoordinator() -> Coordinator { Coordinator() }
+    let onFailure: (String) -> Void
+    func makeCoordinator() -> Coordinator { Coordinator(onFailure: onFailure) }
     func makeNSView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()
+        config.userContentController.add(context.coordinator, name: "communityStatus")
         let view = WKWebView(frame: .zero, configuration: config)
         view.uiDelegate = context.coordinator
         view.navigationDelegate = context.coordinator
@@ -120,21 +114,47 @@ private struct TACWebView: NSViewRepresentable {
         window.theAnimeCommunityConfig = {
           AniList_ID: "\(anilistID)", episodeChapterNumber: "\(episode)", mediaType: "anime",
           removeBorder: "true", removePadding: "true",
-          colorScheme: {primaryColor:"#7769ad",backgroundColor:"#171719",dropDownTextColor:"#eeeeee",
+          colorScheme: {primaryColor:"#d8d8d8",backgroundColor:"#171719",dropDownTextColor:"#eeeeee",
           strongTextColor:"#ffffff",primaryTextColor:"#eeeeee",secondaryTextColor:"#aaaaaa",
           iconColor:"#aaaaaa",accentColor:"#333338"}
         };
         </script>
+        <script>
+        let ready = false;
+        function reportFailure() {
+          if (!ready) window.webkit.messageHandlers.communityStatus.postMessage("unavailable");
+        }
+        window.addEventListener("message", function(e) {
+          if (e.origin !== "https://theanimecommunity.com" ||
+              e.source !== document.getElementById("anime-community-comment-section-iframe")?.contentWindow) return;
+          if (e.data?.type === "anime-community:resize" && Number(e.data.height) > 0) {
+            ready = true; document.getElementById("status").style.display = "none";
+          }
+        });
+        setTimeout(reportFailure, 15000);
+        </script>
         <script id="anime-community-script" src="https://theanimecommunity.com/embed.js"
-          onload="document.getElementById('status').style.display='none'"
-          onerror="document.getElementById('status').textContent='The community widget could not load. Use Reload comments to try again.'"></script>
+          onerror="reportFailure()"></script>
         </body></html>
         """
         view.loadHTMLString(html, baseURL: nil)
         return view
     }
     func updateNSView(_ view: WKWebView, context: Context) {}
-    final class Coordinator: NSObject, WKUIDelegate, WKNavigationDelegate, NSWindowDelegate {
+    static func dismantleNSView(_ view: WKWebView, coordinator: Coordinator) {
+        view.configuration.userContentController.removeScriptMessageHandler(forName: "communityStatus")
+        view.stopLoading()
+    }
+    final class Coordinator: NSObject, WKUIDelegate, WKNavigationDelegate, NSWindowDelegate, WKScriptMessageHandler {
+        let onFailure: (String) -> Void
+        init(onFailure: @escaping (String) -> Void) { self.onFailure = onFailure }
+        func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+            guard message.name == "communityStatus", message.frameInfo.isMainFrame,
+                  message.body as? String == "unavailable" else { return }
+            DispatchQueue.main.async {
+                self.onFailure("The Anime Community widget did not respond. Showing AniList discussions instead.")
+            }
+        }
         private var windows: [NSWindow] = []
         func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                      for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {

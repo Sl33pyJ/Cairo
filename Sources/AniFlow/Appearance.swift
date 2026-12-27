@@ -78,6 +78,7 @@ extension Color {
     func select(_ entry: PaletteEntry) { imported = entry.id; overrides = [:] }
     @Published var opacity: Double { didSet { defaults.set(opacity, forKey: "appearance.opacity") } }
     @Published var glass: Bool { didSet { defaults.set(glass, forKey: "appearance.glass") } }
+    @Published var clearWindow: Bool { didSet { defaults.set(clearWindow, forKey: "appearance.clearWindow") } }
     @Published var bloom: Bool { didSet { defaults.set(bloom, forKey: "appearance.bloom") } }
     @Published var motion: Bool { didSet { defaults.set(motion, forKey: "appearance.motion") } }
     @Published var grain: Bool { didSet { defaults.set(grain, forKey: "appearance.grain") } }
@@ -139,8 +140,9 @@ extension Color {
         }
         imported = defaults.string(forKey: "appearance.imported")
         overrides = defaults.dictionary(forKey: "appearance.overrides") as? [String: Int] ?? [:]
-        opacity = defaults.object(forKey: "appearance.opacity") == nil ? 0.86 : min(1, max(0.55, defaults.double(forKey: "appearance.opacity")))
+        opacity = defaults.object(forKey: "appearance.opacity") == nil ? 0.86 : min(1, max(0, defaults.double(forKey: "appearance.opacity")))
         glass = defaults.object(forKey: "appearance.glass") as? Bool ?? true
+        clearWindow = defaults.object(forKey: "appearance.clearWindow") as? Bool ?? false
         bloom = defaults.object(forKey: "appearance.bloom") as? Bool ?? true
         motion = defaults.object(forKey: "appearance.motion") as? Bool ?? true
         grain = defaults.object(forKey: "appearance.grain") as? Bool ?? true
@@ -173,12 +175,24 @@ extension Color {
     }
 }
 struct WindowBackdrop: NSViewRepresentable {
+    var clear = false
+    final class Effect: NSVisualEffectView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard let window else { return }
+            window.isOpaque = false
+            window.backgroundColor = .clear
+            window.titlebarAppearsTransparent = true
+        }
+    }
     func makeNSView(context: Context) -> NSVisualEffectView {
-        let view = NSVisualEffectView()
+        let view = Effect()
         view.blendingMode = .behindWindow; view.material = .underWindowBackground; view.state = .active
+        view.alphaValue = clear ? 0 : 1
         return view
     }
     func updateNSView(_ view: NSVisualEffectView, context: Context) {
+        view.alphaValue = clear ? 0 : 1
         DispatchQueue.main.async {
             guard let window = view.window else { return }
             window.isOpaque = false; window.backgroundColor = .clear; window.titlebarAppearsTransparent = true
@@ -202,16 +216,18 @@ struct LibraryBackdrop: View {
     var body: some View {
         GeometryReader { geo in
             ZStack {
-                if look.glass && !solid { WindowBackdrop() }
-                look.style.base.opacity(solid || !look.glass ? 1 : look.opacity)
+                if look.glass && !solid { WindowBackdrop(clear: look.clearWindow) }
+                look.style.base.opacity(solid || !look.glass ? 1 : look.clearWindow ? 0 : look.opacity)
+                if !look.clearWindow || solid || !look.glass {
                 Ellipse().fill(look.style.accent.opacity(look.style.isLight ? 0.10 : 0.13)).frame(width: geo.size.width * 0.70, height: geo.size.height * 0.65).blur(radius: 100).offset(x: geo.size.width * 0.25, y: -geo.size.height * 0.40)
                 Ellipse().fill(look.style.highlight.opacity(0.035)).frame(width: 500, height: 500).blur(radius: 100).offset(x: -geo.size.width * 0.45, y: geo.size.height * 0.40)
+                }
                 if animated && look.motionAllowed && look.ambient && look.appActive && !solid && !reducedMotion {
                     AmbientLight(color: look.style.highlight, intensity: look.motionStyle == "Cinematic" ? 0.10 : 0.045,
                                  minimumInterval: look.motionFrameInterval)
                         .frame(width: geo.size.width, height: geo.size.height)
                 }
-                if look.grain { FineGrain().opacity(look.style.isLight ? 0.018 : 0.025).blendMode(.softLight) }
+                if look.grain && !look.clearWindow { FineGrain().opacity(look.style.isLight ? 0.018 : 0.025).blendMode(.softLight) }
             }.frame(width: geo.size.width, height: geo.size.height).clipped()
         }.ignoresSafeArea().allowsHitTesting(false)
     }
@@ -283,7 +299,7 @@ struct GlowButtonStyle: ButtonStyle {
 struct EmberSlider: View {
     @EnvironmentObject var look: Appearance
     @Binding var value: Double
-    var range: ClosedRange<Double> = 0.55...1
+    var range: ClosedRange<Double> = 0...1
     let label: String
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -324,4 +340,34 @@ struct ReleaseMetrics: View {
     private var seeders: some View { Label("\(release.seeders) seeders", systemImage: "arrow.up.circle").foregroundStyle(.green).accessibilityLabel("\(release.seeders) seeders") }
     private var leechers: some View { Label(release.leechers.map { "\($0) leechers" } ?? "Leechers unavailable", systemImage: "arrow.down.circle").foregroundStyle(.secondary) }
     private var size: some View { Label(release.size ?? "Size unavailable", systemImage: "internaldrive").foregroundStyle(.secondary) }
+}
+
+// Selection remains legible in monochrome and when hover effects are disabled.
+struct SelectionRow: View {
+    @EnvironmentObject private var look: Appearance
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var hovering = false
+    let title: String
+    let icon: String
+    let selected: Bool
+    var body: some View {
+        Label(title, systemImage: icon)
+            .font(.system(size: 13, weight: selected ? .semibold : .medium))
+            .foregroundStyle(look.style.foreground.opacity(selected || hovering ? 1 : 0.72))
+            .shadow(color: look.style.highlight.opacity(hovering && look.bloom ? look.glowStrength : 0), radius: 5)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 12).padding(.vertical, 11)
+            .background {
+                if selected {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(look.style.foreground.opacity(0.17))
+                        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(look.style.highlight.opacity(0.40), lineWidth: 0.8))
+                }
+            }
+            .contentShape(Rectangle())
+            .animation(reduced ? nil : look.controlAnimation, value: hovering)
+            .onHover { hovering = $0 }
+            .accessibilityAddTraits(selected ? .isSelected : [])
+    }
 }
