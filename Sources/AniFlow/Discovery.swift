@@ -305,6 +305,7 @@ struct DiscoveryHome: View {
             }.padding(.horizontal, 32).padding(.top, 24).padding(.bottom, 32)
                 .frame(maxWidth: 1500).frame(maxWidth: .infinity)
         }
+    }
     private var discoveryHeading: some View {
                 HStack(alignment: .bottom) {
                     VStack(alignment: .leading, spacing: 7) {
