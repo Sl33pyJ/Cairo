@@ -42,6 +42,7 @@ extension Color {
     init(hex: Int) { self.init(red: Double((hex >> 16) & 255) / 255, green: Double((hex >> 8) & 255) / 255, blue: Double(hex & 255) / 255) }
 }
 @MainActor final class Appearance: ObservableObject {
+    static let maximumTransparency = 0.28
     @Published var theme: LibraryTheme {
         willSet { saveMaterialProfile() }
         didSet {
@@ -89,20 +90,25 @@ extension Color {
     }
     private func loadMaterialProfile() {
         let profile = defaults.dictionary(forKey: "appearance.materialProfile." + selectedName) as? [String: Double]
-        opacity = profile?["window"] ?? 0.86
+        opacity = max(1 - Self.maximumTransparency, min(1, profile?["window"] ?? 0.86))
         panelTint = profile?["settings"] ?? 0.42
         glass = (profile?["blur"] ?? 1) > 0.5
         cardSurfaces = (profile?["cards"] ?? 1) > 0.5
-        if (profile?["clear"] ?? 0) > 0.5 { opacity = 0 }
+        if (profile?["clear"] ?? 0) > 0.5 { opacity = 1 - Self.maximumTransparency }
         clearWindow = false
     }
     @Published var opacity: Double { didSet { defaults.set(opacity, forKey: "appearance.opacity") } }
     var transparency: Double {
-        get { 1 - opacity }
+        get { min(Self.maximumTransparency, max(0, 1 - opacity)) }
         set {
-            opacity = 1 - min(1, max(0, newValue))
+            opacity = 1 - min(Self.maximumTransparency, max(0, newValue))
             clearWindow = false
         }
+    }
+    // The control spans 1–100 while the material spans 0–28% transparency.
+    var transparencyPosition: Double {
+        get { 1 + 99 * transparency / Self.maximumTransparency }
+        set { transparency = (min(100, max(1, newValue)) - 1) / 99 * Self.maximumTransparency }
     }
     @Published var glass: Bool { didSet { defaults.set(glass, forKey: "appearance.glass") } }
     @Published var clearWindow: Bool { didSet { defaults.set(clearWindow, forKey: "appearance.clearWindow") } }
@@ -167,7 +173,7 @@ extension Color {
         }
         imported = defaults.string(forKey: "appearance.imported")
         overrides = defaults.dictionary(forKey: "appearance.overrides") as? [String: Int] ?? [:]
-        opacity = defaults.object(forKey: "appearance.opacity") == nil ? 0.86 : min(1, max(0, defaults.double(forKey: "appearance.opacity")))
+        opacity = defaults.object(forKey: "appearance.opacity") == nil ? 0.86 : min(1, max(1 - Self.maximumTransparency, defaults.double(forKey: "appearance.opacity")))
         glass = defaults.object(forKey: "appearance.glass") as? Bool ?? true
         clearWindow = defaults.object(forKey: "appearance.clearWindow") as? Bool ?? false
         bloom = defaults.object(forKey: "appearance.bloom") as? Bool ?? true
@@ -191,9 +197,9 @@ extension Color {
         ambient = defaults.object(forKey: "motion.ambient") as? Bool ?? true
         // Migrate the former binary clear mode to the continuous opacity value.
         if clearWindow {
-            opacity = 0
+            opacity = 1 - Self.maximumTransparency
             clearWindow = false
-            defaults.set(0.0, forKey: "appearance.opacity")
+            defaults.set(1 - Self.maximumTransparency, forKey: "appearance.opacity")
             defaults.set(false, forKey: "appearance.clearWindow")
         }
         let center = NotificationCenter.default
@@ -241,6 +247,30 @@ struct FineGrain: View {
         return CGImage(width: 128, height: 128, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: 128, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: [], provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)!
     }()
     var body: some View { Image(decorative: Self.image, scale: 2).resizable(resizingMode: .tile).interpolation(.none).allowsHitTesting(false).accessibilityHidden(true) }
+}
+
+// A pair of inset highlights follows the same continuous curve at every scale.
+struct LiquidRim: View {
+    let radius: CGFloat
+    var strength: Double = 1
+    @EnvironmentObject private var look: Appearance
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        ZStack {
+            shape.strokeBorder(
+                AngularGradient(colors: [
+                    look.style.highlight.opacity(0.35), .white.opacity(0.12),
+                    .white.opacity(0.035), look.style.accent.opacity(0.17),
+                    .white.opacity(0.05), .white.opacity(0.25), look.style.highlight.opacity(0.35)
+                ], center: .center, angle: .degrees(-115)), lineWidth: 0.85)
+            shape.inset(by: 1.6).strokeBorder(
+                LinearGradient(colors: [.white.opacity(0.11), .clear, .white.opacity(0.045)],
+                               startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 0.5)
+        }
+        .opacity(strength)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
 }
 struct LibraryBackdrop: View {
     var animated = false
@@ -298,7 +328,9 @@ struct LibrarySurface: ViewModifier {
                 }
             }
         }
-        .overlay(shape.strokeBorder(LinearGradient(colors: [look.style.foreground.opacity(0.13), look.style.foreground.opacity(0.025), look.style.accent.opacity(elevated ? 0.19 : 0.06)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 0.75).opacity(look.cardSurfaces || elevated ? 1 : 0).allowsHitTesting(false))
+        .overlay {
+            if look.cardSurfaces || elevated { LiquidRim(radius: radius, strength: solid ? 0.45 : 0.8) }
+        }
         .shadow(color: .black.opacity(look.opacity * (elevated ? 0.12 : look.cardSurfaces ? 0.035 : 0)), radius: elevated ? 22 : 10, y: elevated ? 10 : 4)
     }
 }
@@ -328,7 +360,15 @@ struct GlowButtonStyle: ButtonStyle {
                     let shape = RoundedRectangle(cornerRadius: compact ? 9 : 12, style: .continuous)
                     shape.fill(prominent ? look.style.accent : look.style.foreground.opacity(configuration.isPressed ? 0.12 : 0.045))
                     shape.strokeBorder(prominent ? look.style.highlight.opacity(0.4) : look.style.foreground.opacity(0.085), lineWidth: 0.8)
+                    if look.glass && !prominent && lit {
+                        #if compiler(>=6.2)
+                        if #available(macOS 26, *) {
+                            shape.fill(.clear).glassEffect(.clear.interactive(), in: shape).opacity(0.30)
+                        }
+                        #endif
+                    }
                 }
+                .overlay { if look.glass { LiquidRim(radius: compact ? 9 : 12, strength: lit ? 0.9 : 0.35) } }
                 .scaleEffect(configuration.isPressed && look.motionAllowed && look.animateControls && !reduceMotion ? 0.975 : 1)
                 .opacity(enabled ? 1 : 0.36)
                 .animation(!reduceMotion ? look.controlAnimation : nil, value: hovered)
@@ -473,8 +513,7 @@ struct SelectionRow: View {
                 if selected {
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
                         .fill(look.style.foreground.opacity(0.17))
-                        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .strokeBorder(look.style.highlight.opacity(0.40), lineWidth: 0.8))
+                        .overlay { LiquidRim(radius: 10, strength: 1) }
                 }
             }
             .contentShape(Rectangle())

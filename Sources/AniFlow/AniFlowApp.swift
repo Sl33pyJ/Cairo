@@ -133,6 +133,11 @@ struct MainView: View {
                 }
             }
         }
+        .overlay {
+            if look.glass && !menuBarContent {
+                LiquidRim(radius: 17, strength: 0.75).padding(1)
+            }
+        }
         .sheet(isPresented: $setupOpen) { SetupGuide() }
         .sheet(item: $store.playerItem) { NativePlayer(item: $0) }
         .sheet(isPresented: $cleanupOpen) { CleanupView() }
@@ -305,8 +310,7 @@ private struct SidebarLabel: View {
             if selected {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .fill(look.style.foreground.opacity(0.17))
-                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .strokeBorder(look.style.highlight.opacity(0.38), lineWidth: 0.8))
+                    .overlay { LiquidRim(radius: 10, strength: 1) }
                     .matchedGeometryEffect(id: "sidebar selection", in: namespace)
             }
         }

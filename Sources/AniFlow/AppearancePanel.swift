@@ -13,8 +13,8 @@ struct AppearancePanel: View {
     @State private var query = ""
     @State private var brightness = "All"
     private let roles = ["Background", "Accent", "Highlight", "Text"]
-    private var windowTransparency: Binding<Double> {
-        Binding(get: { look.transparency }, set: { look.transparency = $0 })
+    private var transparencyPosition: Binding<Double> {
+        Binding(get: { look.transparencyPosition }, set: { look.transparencyPosition = $0 })
     }
     private var surfaceStyle: Binding<String> {
         Binding(get: { look.cardSurfaces ? "Glass cards" : "Single surface" },
@@ -163,7 +163,15 @@ struct AppearancePanel: View {
                     Text("Single surface").tag("Single surface")
                 }.pickerStyle(.segmented)
                 Toggle("System glass blur", isOn: $look.glass).disabled(reduceTransparency)
-                EmberSlider(value: windowTransparency, label: "Transparency").disabled(reduceTransparency)
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("Transparency")
+                        Spacer()
+                        Text("\(Int((look.transparency * 100).rounded()))%")
+                            .monospacedDigit().foregroundStyle(look.style.muted)
+                    }.font(.system(size: 12))
+                    CairoSlider(value: transparencyPosition, range: 1...100, label: "Transparency level", step: 1)
+                }.disabled(reduceTransparency)
                 Picker("Backdrop resolution", selection: $look.artworkQuality) {
                     Text("High").tag("High")
                     Text("Balanced").tag("Balanced")
@@ -171,7 +179,7 @@ struct AppearancePanel: View {
                 Toggle("Series artwork backdrop", isOn: $look.artworkBackdrop)
                 EmberSlider(value: $look.artworkStrength, range: 0...1, label: "Artwork visibility").disabled(!look.artworkBackdrop || reduceTransparency)
                 Toggle("Fine grain", isOn: $look.grain)
-                Text(reduceTransparency ? "Reduce Transparency is enabled in macOS." : "Transparency controls the window, settings and card surfaces continuously. At 100%, their fills are clear. Text and outlines remain visible.")
+                Text(reduceTransparency ? "Reduce Transparency is enabled in macOS." : "The slider ranges from level 1 to 100. Maximum transparency is 28% to keep the interface readable.")
                     .font(.caption).foregroundStyle(look.style.muted)
             }
             PreferenceCard("Lighting", icon: "sun.max") {

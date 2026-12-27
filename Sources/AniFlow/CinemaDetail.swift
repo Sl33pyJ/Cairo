@@ -131,6 +131,7 @@ struct DetailView: View {
                 }.padding(26)
             }.foregroundStyle(.white).frame(width: geo.size.width, height: geo.size.height)
                 .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .overlay { LiquidRim(radius: 18, strength: 0.65) }
         }.frame(height: 260)
     }
     private var episodePanel: some View {

@@ -223,7 +223,7 @@ struct PosterCard: View {
                     RemoteArtwork(url: artwork)
                         .frame(width: width, height: width * 1.43)
                         .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(.white.opacity(hovering ? 0.25 : 0.08)))
+                        .overlay { LiquidRim(radius: 13, strength: hovering ? 1 : 0.45) }
                         .shadow(color: .black.opacity(0.20), radius: 8, y: 4)
                 }.buttonStyle(.plain)
                 if let onFollow {
@@ -427,6 +427,7 @@ struct DiscoveryHome: View {
                 }.padding(24)
                 VStack { HStack { Spacer(); Button { featureIndex += 1 } label: { Image(systemName: "chevron.right").padding(10).background(.black.opacity(0.55), in: Circle()) }.buttonStyle(.plain).help("Next featured series") } ; Spacer() }.padding(16).foregroundStyle(.white)
             }.clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .overlay { LiquidRim(radius: 20, strength: 0.65) }
         }.frame(height: 295)
     }
     private func sectionHeading(_ title: String, subtitle: String) -> some View {

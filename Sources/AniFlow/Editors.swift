@@ -319,8 +319,7 @@ struct SettingsView: View {
                 SettingsGlass(artworkURL: artworkURL).clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             }
             .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .strokeBorder(look.style.foreground.opacity(0.16), lineWidth: 0.8).allowsHitTesting(false))
+            .overlay { LiquidRim(radius: 22) }
             .preferredColorScheme(look.style.scheme).tint(accent)
             .onExitCommand { close() }
             .onAppear { password = Vault.get("qbit-password"); initialPassword = password; githubToken = Vault.get("github-release-read") }

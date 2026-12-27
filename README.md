@@ -70,7 +70,9 @@ Run the test suite with `swift test -c release`. The build script creates an ad 
 
 Settings → Appearance includes palettes, glass surfaces, tint strength, artwork backdrops and backdrop resolution. Settings → Motion controls page, sidebar, hover and scroll effects, ambient light, refresh targets and battery saving.
 
-Under Appearance → Materials, choose Glass cards or Single surface and adjust Transparency. The slider continuously controls the window, settings and card fills. System glass blur can be toggled separately. Each theme remembers its material settings. At 100%, fills and blur fade out while text and outlines remain visible. Hover over the slider for a subtle glow.
+Under Appearance → Materials, choose Glass cards or Single surface and adjust Transparency. The slider has 100 levels and maps to 0–28% transparency. Level 100 is the 28% maximum. System glass blur can be toggled separately. Each theme remembers its material settings. Hover over the slider for a subtle glow.
+
+Cairo uses continuous curved outlines and native Liquid Glass for interactive controls on macOS 26 when available. See Apple’s [Materials guidance](https://developer.apple.com/design/human-interface-guidelines/materials) and [SwiftUI Liquid Glass documentation](https://developer.apple.com/documentation/swiftui/applying-liquid-glass-to-custom-views).
 
 Settings → Connections offers optional local encrypted credential storage to avoid repeated Keychain prompts. Enable Remember credentials on this Mac and approve access to existing Keychain items when requested. The encryption key is stored in the same private, user-only folder on this Mac, so this option offers weaker protection against other processes running as your user than Keychain. Background Keychain reads never show authentication dialogs. Use Unlock saved Keychain credentials for the current session when needed.
 
