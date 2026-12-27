@@ -4,6 +4,7 @@ cd "${0:A:h}"
 swift build -c release
 BIN_DIR=$(swift build -c release --show-bin-path)
 APP="$PWD/dist/Cairo.app"
+mkdir -p "$PWD/dist"
 STAGE=$(mktemp -d "$PWD/dist/.kairo-stage.XXXXXX")
 trap 'rm -rf "$STAGE"' EXIT
 BUNDLE="$STAGE/Cairo.app"
@@ -22,8 +23,8 @@ cat > "$BUNDLE/Contents/Info.plist" <<'PLIST'
 <key>CFBundleExecutable</key><string>AniFlow</string>
 <key>CFBundleIconFile</key><string>Cairo</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.2.0</string>
-<key>CFBundleVersion</key><string>2</string>
+<key>CFBundleShortVersionString</key><string>0.3.0</string>
+<key>CFBundleVersion</key><string>3</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>app.aniflow.oauth</string><key>CFBundleURLSchemes</key><array><string>aniflow</string></array></dict></array>
