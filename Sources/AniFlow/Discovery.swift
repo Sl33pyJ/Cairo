@@ -498,34 +498,9 @@ struct DiscoveryHome: View {
 }
 
 struct ExploreTitleView: View {
-    @EnvironmentObject var store: Store
-    @EnvironmentObject var look: Appearance
-    @Environment(\.dismiss) private var dismiss
     let item: DiscoveryAnime
     let openSeries: (UUID) -> Void
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack {
-                Text("Series details").font(.headline)
-                Spacer()
-                Button("Done") { dismiss() }.buttonStyle(GlowButtonStyle())
-            }
-            HStack(alignment: .top, spacing: 20) {
-                RemoteArtwork(url: item.coverImage.large).frame(width: 150, height: 215).clipShape(RoundedRectangle(cornerRadius: 13))
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(item.name).font(.system(size: 25, weight: .semibold)).tracking(-0.6)
-                    Text(item.searchName).font(.caption).foregroundStyle(.secondary)
-                    Text([item.formatLabel, item.seasonYear.map(String.init), item.averageScore.map { "★ \($0)%" }].compactMap { $0 }.joined(separator: " · "))
-                        .font(.callout).foregroundStyle(look.style.accent)
-                    Text((item.genres ?? []).joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
-                    Button {
-                        if let id = store.followedID(item) { dismiss(); openSeries(id) } else { store.followDiscovery(item) }
-                    } label: { Label(store.followedID(item) == nil ? "Add to library" : "Open in library", systemImage: store.followedID(item) == nil ? "plus" : "arrow.right") }
-                        .buttonStyle(GlowButtonStyle(prominent: true)).disabled(item.idMal == nil)
-                }
-            }
-            Text("Synopsis").font(.headline)
-            ScrollView { Text(item.synopsis.isEmpty ? "No synopsis available." : item.synopsis).font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading) }
-        }.padding(24).frame(width: 580, height: 460).background { LibraryBackdrop() }
+        RelatedAnimePage(item: item, openSeries: openSeries)
     }
 }

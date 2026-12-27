@@ -92,7 +92,7 @@ struct MainView: View {
                     case .downloads:
                         DownloadsView()
                     case .detail:
-                        if let series = store.current { DetailView(series: series).id(series.id) }
+                        if let series = store.current { DetailView(series: series, openRelated: { id in openSeries(id) }).id(series.id) }
                         else { PosterLibrary { id in openSeries(id) } }
                     }
                     }.id(section)

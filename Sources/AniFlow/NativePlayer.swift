@@ -17,6 +17,14 @@ extension Store {
         library.series[i].downloads[e].playback = PlaybackProgress(position: min(max(0, position), duration), duration: duration, updated: Date())
         save()
     }
+    func playPreferred(_ episode: Episode, series: Series) {
+        guard let url = videoURL(episode) else { error = "This episode is not available locally."; return }
+        if ["mp4", "m4v", "mov"].contains(url.pathExtension.lowercased()) {
+            playInApp(episode, series: series)
+        } else {
+            play(episode)
+        }
+    }
     func playInApp(_ episode: Episode, series: Series) {
         guard let url = videoURL(episode) else { error = "This episode is not available locally."; return }
         guard ["mp4", "m4v", "mov"].contains(url.pathExtension.lowercased()) else {

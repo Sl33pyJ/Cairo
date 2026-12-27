@@ -30,6 +30,12 @@ struct DetailView: View {
     @EnvironmentObject var store: Store
     @EnvironmentObject var look: Appearance
     let series: Series
+    var catalog: DiscoveryAnime? = nil
+    var openRelated: ((UUID) -> Void)? = nil
+    @State private var extras: AnimePageExtras?
+    @State private var extrasIssue: String?
+    @State private var extrasRetry = UUID()
+    @State private var related: DiscoveryAnime?
     @State private var selection: Int?
     @State private var query = ""
     @State private var localOnly = false
@@ -52,7 +58,9 @@ struct DetailView: View {
     }
     private var numbers: [Int] {
         let catalog = (store.catalogEpisodes[series.malID] ?? []).map(\.mal_id)
-        let all = Set(catalog + series.downloads.map(\.number) + [series.nextEpisode])
+        let count = min(max(series.totalEpisodes ?? 0, 0), 5000)
+        let listed = count > 0 ? Array(1...count) : []
+        let all = Set(catalog + listed + series.downloads.map(\.number) + (self.catalog == nil ? [series.nextEpisode] : []))
         return all.filter { n in
             (!localOnly || store.videoURL(episode(n)) != nil) &&
             (query.isEmpty || title(n).localizedCaseInsensitiveContains(query) || String(n) == query)
@@ -63,21 +71,14 @@ struct DetailView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     preview
-                    if series.downloads.contains(where: { !$0.watched && store.videoURL($0) != nil }) {
-                    HStack {
-                        Label("IINA playback", systemImage: "play.rectangle").foregroundStyle(.secondary)
-                        Spacer()
-                        Button { selection = max(1, number - 1) } label: { Label("Previous", systemImage: "chevron.left") }.disabled(number <= 1)
-                        Button { selection = number + 1 } label: { Label("Next", systemImage: "chevron.right") }.disabled(!numbers.contains(number + 1))
-                        Button("Play available", systemImage: "play.rectangle.on.rectangle") { store.playAvailable(series) }
-                            .disabled(!series.downloads.contains { !$0.watched && store.videoURL($0) != nil })
-                    }.buttonStyle(GlowButtonStyle(compact: true)).font(.caption).padding(10).librarySurface(radius: 12)
-                    }
-                    episodePanel
-                    episodeGrid
                     seriesPanel
+                    extrasPanel
+                    if !series.malID.isEmpty || !series.downloads.isEmpty {
+                        episodePanel
+                        episodeGrid
+                    }
                     CommunityComments(series: series, episode: number)
-                    releasePanel
+                    if catalog == nil { releasePanel }
                 }.padding(.horizontal, 22).padding(.bottom, 24)
             }
             .onChange(of: store.releases.count) { _, count in
@@ -86,8 +87,9 @@ struct DetailView: View {
         }
         .task(id: series.malID) {
             guard !Store.isDesignDemo else { return }
-            await store.loadAnimeDetails(series)
+            async let metadata: Void = store.loadAnimeDetails(series)
             await store.loadEpisodeTitles(series)
+            await metadata
             if series.bannerURL == nil, let id = Int(series.malID),
                let item = try? await store.api.discovery(ids: [id]).first,
                let banner = item.bannerImage,
@@ -95,6 +97,32 @@ struct DetailView: View {
                 store.library.series[index].bannerURL = banner
                 store.save()
             }
+        }
+        .task(id: "\(series.malID)-\(extrasRetry)") {
+            guard !Store.isDesignDemo, let id = Int(series.malID), id > 0 else { return }
+            extras = nil; extrasIssue = nil
+            do {
+                let result = try await store.api.pageExtras(malID: id)
+                if !Task.isCancelled { extras = result }
+            } catch {
+                if !Task.isCancelled { extrasIssue = error.localizedDescription }
+            }
+        }
+        .task(id: series.id) {
+            guard !Store.isDesignDemo, catalog == nil else { return }
+            // Fetch descriptions for downloaded episodes gradually, respecting the shared API gate.
+            for episode in series.downloads.sorted(by: { $0.number < $1.number }) {
+                guard !Task.isCancelled else { return }
+                if store.videoURL(episode) != nil {
+                    _ = try? await store.loadEpisodeInfo(series, number: episode.number)
+                }
+            }
+        }
+        .sheet(item: $related) { item in
+            RelatedAnimePage(item: item, openSeries: { id in
+                related = nil
+                openRelated?(id)
+            })
         }
         .task(id: "\(series.malID)-\(number)") {
             guard !Store.isDesignDemo else { return }
@@ -126,8 +154,13 @@ struct DetailView: View {
                         .foregroundStyle(.white.opacity(0.72))
                     Text(series.title).font(.system(size: 32, weight: .semibold)).tracking(-1)
                         .lineLimit(2)
-                    Text("Episode \(number)  ·  \(title(number))")
-                        .font(.system(size: 14, weight: .medium)).foregroundStyle(.white.opacity(0.78))
+                    if catalog == nil {
+                        Text("Episode \(number)  ·  \(title(number))")
+                            .font(.system(size: 14, weight: .medium)).foregroundStyle(.white.opacity(0.78))
+                    } else {
+                        Text([catalog?.formatLabel, catalog?.seasonYear.map(String.init)].compactMap { $0 }.joined(separator: "  ·  "))
+                            .font(.system(size: 14, weight: .medium)).foregroundStyle(.white.opacity(0.78))
+                    }
                 }.padding(26)
             }.foregroundStyle(.white).frame(width: geo.size.width, height: geo.size.height)
                 .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -139,8 +172,18 @@ struct DetailView: View {
             HStack {
                 Text("\(number). \(title(number))").font(.title2.bold())
                 Spacer()
-                Button("Link local file") { store.linkLocalEpisode(series: series, number: number) }
-                    .buttonStyle(GlowButtonStyle(compact: true))
+                if store.videoURL(episode(number)) != nil {
+                    Button("Play episode", systemImage: "play.fill") {
+                        store.playPreferred(episode(number), series: series)
+                    }.buttonStyle(GlowButtonStyle(prominent: true))
+                    Menu {
+                        Button("Play in IINA") { store.play(episode(number)) }
+                    } label: { Image(systemName: "ellipsis.circle") }
+                }
+                if catalog == nil {
+                    Button("Link local file") { store.linkLocalEpisode(series: series, number: number) }
+                        .buttonStyle(GlowButtonStyle(compact: true))
+                }
                 if let record = series.downloads.first(where: { $0.number == number }) {
                     if let progress = record.playback, !record.watched { Label("\(Int(progress.fraction * 100))% saved", systemImage: "clock").font(.caption).foregroundStyle(accent) }
                     if record.watched { Label("Watched", systemImage: "checkmark.circle.fill").foregroundStyle(.green).font(.caption) }
@@ -169,29 +212,47 @@ struct DetailView: View {
             if numbers.isEmpty { Text("No matching episodes.").foregroundStyle(.secondary) }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 265), spacing: 10)], spacing: 10) {
                 ForEach(numbers, id: \.self) { n in
-                    Button { selection = n } label: {
-                        HStack(alignment: .top, spacing: 10) {
-                            ZStack(alignment: .bottomLeading) {
-                                EpisodeThumbnail(series: series, video: store.videoURL(episode(n)), width: 110, height: 64)
-                                Text("EP \(n)").font(.system(size: 9, weight: .bold)).padding(4)
-                                    .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 4)).padding(3).foregroundStyle(.white)
-                            }
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(title(n)).font(.system(size: 12, weight: .semibold)).lineLimit(2)
-                                if let synopsis = store.episodeInfo[store.infoKey(series, n)]?.synopsis, !synopsis.isEmpty {
-                                    Text(synopsis).font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(3)
-                                } else {
-                                    Text(store.videoURL(episode(n)) != nil ? "Local video" : "Episode \(n)")
-                                        .font(.system(size: 10)).foregroundStyle(.secondary)
+                    VStack(spacing: 0) {
+                        Button { selection = n } label: {
+                            HStack(alignment: .top, spacing: 10) {
+                                ZStack(alignment: .bottomLeading) {
+                                    EpisodeThumbnail(series: series, video: store.videoURL(episode(n)), width: 110, height: 64)
+                                    Text("EP \(n)").font(.system(size: 9, weight: .bold)).padding(4)
+                                        .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 4)).padding(3).foregroundStyle(.white)
                                 }
-                            }.frame(maxWidth: .infinity, alignment: .leading)
-                        }.padding(8).frame(maxWidth: .infinity, minHeight: 82, alignment: .leading)
-                            .background(accent.opacity(number == n ? 0.18 : 0.025), in: RoundedRectangle(cornerRadius: 10))
-                            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(number == n ? accent : .white.opacity(0.08), lineWidth: 1))
-                    }.buttonStyle(.plain)
-                        .task(id: abs(n - number) <= 6) {
-                            if abs(n - number) <= 6 {
-                                _ = try? await store.loadEpisodeInfo(series, number: n)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(title(n)).font(.system(size: 12, weight: .semibold)).lineLimit(2)
+                                    if let synopsis = store.episodeInfo[store.infoKey(series, n)]?.synopsis, !synopsis.isEmpty {
+                                        Text(synopsis).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(3)
+                                    } else {
+                                        Text(store.videoURL(episode(n)) != nil ? "Local video" : "Episode \(n)")
+                                            .font(.system(size: 11)).foregroundStyle(.secondary)
+                                    }
+                                }.frame(maxWidth: .infinity, alignment: .leading)
+                            }.frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
+                            .contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                        if store.videoURL(episode(n)) != nil {
+                            HStack {
+                                Spacer()
+                                Button("Play", systemImage: "play.fill") {
+                                    store.playPreferred(episode(n), series: series)
+                                }.buttonStyle(GlowButtonStyle(compact: true))
+                                Menu {
+                                    Button("Play in IINA") { store.play(episode(n)) }
+                                } label: { Image(systemName: "ellipsis.circle") }
+                            }.padding(.top, 6)
+                        }
+                    }.padding(9).frame(maxWidth: .infinity, alignment: .leading)
+                        .background(accent.opacity(number == n ? 0.18 : 0.025), in: RoundedRectangle(cornerRadius: 10))
+                        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(number == n ? accent : .white.opacity(0.08), lineWidth: 1))
+                        .contextMenu {
+                            if store.videoURL(episode(n)) != nil {
+                                Button("Play episode") { store.playPreferred(episode(n), series: series) }
+                                Button("Play in IINA") { store.play(episode(n)) }
+                            }
+                            if catalog == nil {
+                                Button("Link local file") { store.linkLocalEpisode(series: series, number: n) }
                             }
                         }
                 }
@@ -202,9 +263,12 @@ struct DetailView: View {
         HStack(alignment: .top, spacing: 18) {
             VStack(spacing: 8) {
                 LocalPoster(series: series).frame(width: 155, height: 220).clipped().clipShape(RoundedRectangle(cornerRadius: 9))
-                Button("Edit show") { editing = true }.buttonStyle(GlowButtonStyle(compact: true))
-                if let url = details?.trailer?.url.flatMap(URL.init(string:)), url.scheme == "https" {
-                    Link("Trailer", destination: url).font(.caption)
+                if catalog == nil {
+                    Button("Edit show") { editing = true }.buttonStyle(GlowButtonStyle(compact: true))
+                }
+                if let url = extras?.trailerURL ?? details?.trailer?.url.flatMap(URL.init(string:)), url.scheme == "https" {
+                    Link(destination: url) { Label("Watch trailer", systemImage: "play.rectangle") }
+                        .buttonStyle(GlowButtonStyle(compact: true))
                 }
             }
             VStack(alignment: .leading, spacing: 10) {
@@ -238,13 +302,64 @@ struct DetailView: View {
                     fact("Classification", details?.rating)
                 }
                 HStack {
-                    Label(series.watchStatus == "completed" ? "Completed" : series.watchStatus == "onHold" ? "On hold" : "Watching", systemImage: "bookmark")
+                    if catalog == nil {
+                        Label(series.watchStatus == "completed" ? "Completed" : series.watchStatus == "onHold" ? "On hold" : "Watching", systemImage: "bookmark")
+                    }
                     Spacer()
                     if let source = details?.source { Text(source).foregroundStyle(.secondary) }
-                    Button("Stop following") { deleting = true }
+                    if catalog == nil { Button("Stop following") { deleting = true } }
                 }.font(.caption).buttonStyle(GlowButtonStyle(compact: true))
             }
         }.padding(18).frame(maxWidth: .infinity, alignment: .leading).librarySurface(radius: 12)
+    }
+    private var extrasPanel: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if let nodes = extras?.characters?.nodes, !nodes.isEmpty {
+                Text("Characters").font(.title3.bold())
+                ScrollView(.horizontal) {
+                    HStack(alignment: .top, spacing: 12) {
+                        ForEach(Array(nodes.enumerated()), id: \.offset) { _, character in
+                            VStack(alignment: .leading, spacing: 6) {
+                                RemoteArtwork(url: character.image?.large).frame(width: 92, height: 125)
+                                    .clipShape(RoundedRectangle(cornerRadius: 9))
+                                Text(character.name.full ?? "Unknown").font(.caption.weight(.medium)).lineLimit(2)
+                            }.frame(width: 92, alignment: .leading)
+                        }
+                    }
+                }.scrollIndicators(.hidden)
+            }
+            if let edges = extras?.relations?.edges, !edges.isEmpty {
+                relatedShelf("Related entries", items: edges.map(\.node))
+            }
+            if let nodes = extras?.recommendations?.nodes {
+                let items = nodes.compactMap(\.mediaRecommendation)
+                if !items.isEmpty { relatedShelf("Recommendations", items: items) }
+            }
+            if let extrasIssue {
+                HStack {
+                    Text("Additional information unavailable · \(extrasIssue)").font(.caption).foregroundStyle(.secondary)
+                    Button("Retry") { extrasRetry = UUID() }.buttonStyle(GlowButtonStyle(compact: true))
+                }
+            }
+        }
+    }
+    private func relatedShelf(_ heading: String, items: [DiscoveryAnime]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(heading).font(.title3.bold())
+            ScrollView(.horizontal) {
+                HStack(alignment: .top, spacing: 12) {
+                    ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                        Button { related = item } label: {
+                            VStack(alignment: .leading, spacing: 6) {
+                                RemoteArtwork(url: item.coverImage.large).frame(width: 112, height: 158)
+                                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                                Text(item.name).font(.caption.weight(.semibold)).lineLimit(2)
+                            }.frame(width: 112, alignment: .leading)
+                        }.buttonStyle(.plain)
+                    }
+                }
+            }.scrollIndicators(.hidden)
+        }
     }
     private func displayDate(_ value: String?) -> String? {
         guard let value else { return nil }

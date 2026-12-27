@@ -5,6 +5,30 @@ struct MediaLayout {
     let season: Int
     let folder: URL
     static let videoExtensions: Set<String> = ["mkv", "mp4", "avi", "mov", "webm", "m4v"]
+    // Resolve a completed torrent folder only when it contains one unambiguous video.
+    static func playableFile(at url: URL) -> URL? {
+        let fm = FileManager.default
+        var directory: ObjCBool = false
+        guard fm.fileExists(atPath: url.path, isDirectory: &directory) else { return nil }
+        func valid(_ file: URL) -> Bool {
+            videoExtensions.contains(file.pathExtension.lowercased()) &&
+            !file.lastPathComponent.localizedCaseInsensitiveContains("sample")
+        }
+        if !directory.boolValue { return valid(url) ? url : nil }
+        guard let files = fm.enumerator(at: url, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey],
+                                        options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { return nil }
+        var result: URL?
+        var inspected = 0
+        for case let file as URL in files {
+            inspected += 1
+            guard inspected <= 1000 else { return nil }
+            let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+            guard values?.isRegularFile == true, values?.isSymbolicLink != true, valid(file) else { continue }
+            if result != nil { return nil }
+            result = file
+        }
+        return result
+    }
     static func forSeries(_ series: Series, root: URL) -> MediaLayout {
         var title = series.title.components(separatedBy: "[")[0]
         title = title.replacingOccurrences(of: ":", with: " -")

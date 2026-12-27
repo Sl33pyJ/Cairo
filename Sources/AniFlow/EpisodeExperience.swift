@@ -36,6 +36,32 @@ struct AnimeDetails: Decodable {
     var source: String? = nil
     var trailer: Trailer? = nil
 }
+// Public episode metadata is cached independently of the user's playback library.
+enum EpisodeMetadataCache {
+    private struct Entry: Codable { let saved: Date; let info: EpisodeInfo }
+    private static func file(id: Int, number: Int) -> URL {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("app.aniflow.mac/EpisodeMetadata", isDirectory: true)
+            .appendingPathComponent("\(id)-\(number).json")
+    }
+    static func read(id: Int, number: Int, now: Date = Date()) -> EpisodeInfo? {
+        guard id > 0, number > 0,
+              let data = try? Data(contentsOf: file(id: id, number: number)),
+              let entry = try? JSONDecoder().decode(Entry.self, from: data),
+              now.timeIntervalSince(entry.saved) >= 0,
+              now.timeIntervalSince(entry.saved) < 30 * 86400 else { return nil }
+        return entry.info
+    }
+    static func write(_ info: EpisodeInfo, id: Int, number: Int) {
+        guard id > 0, number > 0 else { return }
+        let url = file(id: id, number: number)
+        do {
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try JSONEncoder().encode(Entry(saved: Date(), info: info)).write(to: url, options: .atomic)
+        } catch { /* Metadata caching is optional. */ }
+    }
+}
+
 actor EpisodeRequestGate {
     static let shared = EpisodeRequestGate()
     private var next = Date.distantPast
@@ -181,22 +207,34 @@ extension Store {
         guard let id = Int(series.malID), id > 0, number > 0 else {
             throw AppError.message("Set the MyAnimeList ID to load episode details.")
         }
-        struct Response: Decodable { let data: EpisodeInfo }
-        let url = URL(string: "https://api.jikan.moe/v4/anime/\(id)/episodes/\(number)")!
-        try await EpisodeRequestGate.shared.wait()
-        try Task.checkCancellation()
-        let response = try JSONDecoder().decode(Response.self, from: await api.jikanData(url))
-        episodeInfo[key] = response.data
-        return response.data
+        if let cached = EpisodeMetadataCache.read(id: id, number: number) {
+            episodeInfo[key] = cached
+            return cached
+        }
+        if let existing = episodeLoads[key] { return try await existing.value }
+        let task = Task { @MainActor in
+            struct Response: Decodable { let data: EpisodeInfo }
+            let url = URL(string: "https://api.jikan.moe/v4/anime/\(id)/episodes/\(number)")!
+            try await EpisodeRequestGate.shared.wait()
+            try Task.checkCancellation()
+            return try JSONDecoder().decode(Response.self, from: await api.jikanData(url)).data
+        }
+        episodeLoads[key] = task
+        defer { episodeLoads.removeValue(forKey: key) }
+        let info = try await task.value
+        episodeInfo[key] = info
+        EpisodeMetadataCache.write(info, id: id, number: number)
+        return info
     }
 
     func videoURL(_ episode: Episode) -> URL? {
-        let path = episode.localPath ?? torrents.first(where: { $0.hash.lowercased() == episode.hash.lowercased() && $0.progress >= 1 })?.content_path
-        guard let path else { return nil }
-        let url = URL(fileURLWithPath: path)
-        guard ["mkv", "mp4", "avi", "mov", "webm", "m4v"].contains(url.pathExtension.lowercased()),
-              FileManager.default.fileExists(atPath: url.path) else { return nil }
-        return url
+        let paths = [episode.localPath, torrents.first(where: {
+            $0.hash.lowercased() == episode.hash.lowercased() && $0.progress >= 1
+        })?.content_path].compactMap { $0 }
+        for path in paths {
+            if let file = MediaLayout.playableFile(at: URL(fileURLWithPath: path)) { return file }
+        }
+        return nil
     }
     func play(_ episode: Episode) {
         guard let url = videoURL(episode) else { error = "This episode is not available as a local video yet."; return }

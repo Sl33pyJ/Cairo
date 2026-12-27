@@ -260,4 +260,28 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: source), Data("source".utf8))
         XCTAssertEqual(try Data(contentsOf: destination), Data("destination".utf8))
     }
+    func testPlayableFileResolvesOnlyOneNonSampleVideo() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let video = folder.appendingPathComponent("episode.mkv")
+        try Data().write(to: video)
+        try Data().write(to: folder.appendingPathComponent("sample.mp4"))
+        XCTAssertEqual(MediaLayout.playableFile(at: folder)?.resolvingSymlinksInPath(), video.resolvingSymlinksInPath())
+        XCTAssertEqual(MediaLayout.playableFile(at: video), video)
+        try Data().write(to: folder.appendingPathComponent("another.mp4"))
+        XCTAssertNil(MediaLayout.playableFile(at: folder))
+    }
+
+    func testTrailerURLRequiresKnownProviderAndSafeID() throws {
+        let decoder = JSONDecoder()
+        func page(_ id: String, _ site: String) throws -> AnimePageExtras {
+            let data = try JSONSerialization.data(withJSONObject: ["id": 1, "trailer": ["id": id, "site": site]])
+            return try decoder.decode(AnimePageExtras.self, from: data)
+        }
+        XCTAssertEqual(try page("abc-123", "youtube").trailerURL?.host, "www.youtube.com")
+        XCTAssertNil(try page("https://example.com", "youtube").trailerURL)
+        XCTAssertNil(try page("abc", "unknown").trailerURL)
+    }
+
 }

@@ -17,6 +17,7 @@ import AppKit
     @Published var catalogEpisodes: [String: [CatalogEpisode]] = [:]
     @Published var animeDetails: [String: AnimeDetails] = [:]
     var titleLoads: Set<String> = []
+    var episodeLoads: [String: Task<EpisodeInfo, Error>] = [:]
     @Published var busy = false
     @Published var message = "Welcome. Add an anime to start following releases."
     @Published var error: String?
