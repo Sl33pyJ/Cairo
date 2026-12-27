@@ -214,12 +214,24 @@ extension Color {
         })
     }
 }
+private struct MenuPanelEnvironmentKey: EnvironmentKey {
+    static let defaultValue = false
+}
+extension EnvironmentValues {
+    var inMenuPanel: Bool {
+        get { self[MenuPanelEnvironmentKey.self] }
+        set { self[MenuPanelEnvironmentKey.self] = newValue }
+    }
+}
+
 struct WindowBackdrop: NSViewRepresentable {
     var strength: Double
+    var manageWindow = true
     final class Effect: NSVisualEffectView {
+        var manageWindow = true
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            guard let window else { return }
+            guard manageWindow, let window else { return }
             window.isOpaque = false
             window.backgroundColor = .clear
             window.titlebarAppearsTransparent = true
@@ -227,12 +239,15 @@ struct WindowBackdrop: NSViewRepresentable {
     }
     func makeNSView(context: Context) -> NSVisualEffectView {
         let view = Effect()
+        view.manageWindow = manageWindow
         view.blendingMode = .behindWindow; view.material = .underWindowBackground; view.state = .active
         view.alphaValue = min(1, max(0, strength))
         return view
     }
     func updateNSView(_ view: NSVisualEffectView, context: Context) {
         view.alphaValue = min(1, max(0, strength))
+        (view as? Effect)?.manageWindow = manageWindow
+        guard manageWindow else { return }
         DispatchQueue.main.async {
             guard let window = view.window else { return }
             window.isOpaque = false; window.backgroundColor = .clear; window.titlebarAppearsTransparent = true
@@ -274,13 +289,14 @@ struct LiquidRim: View {
 }
 struct LibraryBackdrop: View {
     var animated = false
+    @Environment(\.inMenuPanel) private var inMenuPanel
     @EnvironmentObject var look: Appearance
     @Environment(\.accessibilityReduceTransparency) private var solid
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
     var body: some View {
         GeometryReader { geo in
             ZStack {
-                if !solid { WindowBackdrop(strength: look.glass ? look.opacity * 0.35 : 0) }
+                if !solid { WindowBackdrop(strength: look.glass ? look.opacity * 0.35 : 0, manageWindow: !inMenuPanel) }
                 look.style.base.opacity(solid ? 1 : look.opacity)
                 Group {
                 Ellipse().fill(look.style.accent.opacity(look.style.isLight ? 0.10 : 0.13)).frame(width: geo.size.width * 0.70, height: geo.size.height * 0.65).blur(radius: 100).offset(x: geo.size.width * 0.25, y: -geo.size.height * 0.40)

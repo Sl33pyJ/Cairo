@@ -1,27 +1,48 @@
 import SwiftUI
 import AppKit
 
-@main struct AniFlowApp: App {
-    @StateObject private var store = Store()
-    @StateObject private var look = Appearance(defaults: Store.isDesignDemo ? UserDefaults(suiteName: "CairoDesignDemo")! : .standard)
-    @StateObject private var mode = WindowMode()
-    var body: some Scene {
-        Window("Cairo", id: "main") {
-            MainWindowRoot().onAppear { AppUpdates.shared.start() }.environmentObject(store).environmentObject(look).environmentObject(mode)
+@MainActor final class CairoDelegate: NSObject, NSApplicationDelegate {
+    let store = Store()
+    let look = Appearance(defaults: Store.isDesignDemo ? UserDefaults(suiteName: "CairoDesignDemo")! : .standard)
+    let mode = WindowMode()
+    private var demoWindow: NSWindow?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        if Store.isDesignDemo {
+            NSApp.setActivationPolicy(.regular)
+            let root = MainWindowRoot().environmentObject(store).environmentObject(look).environmentObject(mode)
                 .preferredColorScheme(look.style.scheme).tint(look.style.accent)
-                .onOpenURL { url in Task { await store.callback(url) } }
-                .frame(minWidth: 920, minHeight: 650)
-        }.windowStyle(.hiddenTitleBar).defaultSize(width: Store.isDesignDemo ? 1100 : 1440, height: Store.isDesignDemo ? 740 : 900)
-        .commands {
-            CommandGroup(replacing: .newItem) { Button("Follow anime…") { store.adding = true }.keyboardShortcut("n") }
-            CommandGroup(replacing: .appSettings) { Button("Settings…") { mode.show(); store.settings = true }.keyboardShortcut(",") }
-            CommandMenu("Cairo") {
-                Button("Show Cairo") { mode.show() }.keyboardShortcut("0")
-                Toggle("Show menu bar icon", isOn: Binding(get: { mode.experimental }, set: {
-                    mode.setExperimental($0, store: store, look: look)
-                }))
-            }
+            let window = NSWindow(contentViewController: NSHostingController(rootView: root))
+            window.styleMask = [.titled, .closable, .resizable, .fullSizeContentView]
+            window.titlebarAppearsTransparent = true
+            window.setContentSize(NSSize(width: 1100, height: 740))
+            window.isReleasedWhenClosed = false
+            demoWindow = window
+            window.center()
+            window.makeKeyAndOrderFront(nil)
+            return
         }
+        NSApp.setActivationPolicy(.accessory)
+        mode.configure(store: store, look: look)
+        AppUpdates.shared.start()
+    }
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls { Task { await store.callback(url) } }
+    }
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        mode.show()
+        return false
+    }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+}
+
+@main struct AniFlowApp {
+    @MainActor static func main() {
+        let app = NSApplication.shared
+        let delegate = CairoDelegate()
+        app.delegate = delegate
+        app.setActivationPolicy(Store.isDesignDemo ? .regular : .accessory)
+        withExtendedLifetime(delegate) { app.run() }
     }
 }
 
@@ -75,10 +96,14 @@ struct MainView: View {
                         .buttonStyle(GlowButtonStyle(compact: true)).disabled(pageIndex == 0).keyboardShortcut(.leftArrow, modifiers: .command).help("Back")
                     Button { moveHistory(1) } label: { Image(systemName: "chevron.right") }
                         .buttonStyle(GlowButtonStyle(compact: true)).disabled(pageIndex + 1 >= pages.count).keyboardShortcut(.rightArrow, modifiers: .command).help("Forward")
-                    menuBarSwitch
+                    if !menuBarContent { menuBarSwitch }
                     Text(section == .detail ? "Library / Series" : section.rawValue)
                         .font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
                     Spacer()
+                    if menuBarContent {
+                        Button { mode.closeToMenu() } label: { Image(systemName: "chevron.up") }
+                            .buttonStyle(GlowButtonStyle(compact: true)).help("Close to menu bar")
+                    }
                     if !menuBarContent {
                         Button { NSApp.keyWindow?.toggleFullScreen(nil) } label: { Image(systemName: "arrow.up.left.and.arrow.down.right") }
                             .buttonStyle(GlowButtonStyle(compact: true)).help("Toggle full screen")
@@ -116,6 +141,7 @@ struct MainView: View {
         .allowsHitTesting(!store.settings)
         .accessibilityHidden(store.settings)
         .foregroundStyle(look.style.foreground)
+        .toggleStyle(MagneticSwitchStyle())
         .background {
             ZStack {
                 LibraryBackdrop(animated: true)

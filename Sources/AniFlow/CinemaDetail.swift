@@ -40,6 +40,7 @@ private enum EpisodeLayout: String, CaseIterable {
 struct DetailView: View {
     @EnvironmentObject var store: Store
     @EnvironmentObject var look: Appearance
+    @EnvironmentObject var mode: WindowMode
     let series: Series
     var catalog: DiscoveryAnime? = nil
     var openRelated: ((UUID) -> Void)? = nil
@@ -88,7 +89,7 @@ struct DetailView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     preview
-                    if active, let item = store.playerItem, item.seriesID == series.id {
+                    if active, !mode.playerDetached, let item = store.playerItem, item.seriesID == series.id {
                         NativePlayer(item: item).id(item.id).id("inline-player")
                     }
                     seriesPanel.opacity(contentBrightness)
@@ -251,7 +252,7 @@ struct DetailView: View {
                     }
                 }.labelsHidden().frame(width: 105).disabled(numbers.isEmpty)
                 TextField("Filter episodes", text: $query).textFieldStyle(.roundedBorder).frame(maxWidth: 160)
-                Toggle("Local only", isOn: $localOnly).toggleStyle(.switch).controlSize(.small)
+                Toggle("Local only", isOn: $localOnly).toggleStyle(MagneticSwitchStyle()).controlSize(.small)
                 Picker("Episode layout", selection: $episodeLayout) {
                     ForEach(EpisodeLayout.allCases, id: \.self) { layout in
                         Image(systemName: layout.icon).tag(layout)
@@ -463,7 +464,7 @@ struct DetailView: View {
                         Toggle("Auto-download", isOn: Binding(get: { series.automatic }, set: { value in
                             var updated = series; updated.automatic = value; store.update(updated)
                         })).disabled(series.watchStatus == "completed" || series.watchStatus == "onHold")
-                    }.buttonStyle(GlowButtonStyle(compact: true)).toggleStyle(.switch)
+                    }.buttonStyle(GlowButtonStyle(compact: true)).toggleStyle(MagneticSwitchStyle())
                     ForEach(store.releases) { release in
                         HStack {
                             VStack(alignment: .leading) { Text(release.title).font(.caption.weight(.semibold)); ReleaseMetrics(release: release) }

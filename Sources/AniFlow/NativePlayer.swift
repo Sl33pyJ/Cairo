@@ -54,6 +54,7 @@ private struct InlineVideo: NSViewRepresentable {
 struct NativePlayer: View {
     @EnvironmentObject var store: Store
     @EnvironmentObject var look: Appearance
+    @EnvironmentObject var mode: WindowMode
     @AppStorage("player.autoplay") private var autoplay = true
     @AppStorage("player.autoSkip") private var autoSkip = false
     @AppStorage("player.autoNext") private var autoNext = false
@@ -71,7 +72,13 @@ struct NativePlayer: View {
             HStack {
                 Label("Episode \(item.episode.number)", systemImage: "play.rectangle.fill").font(.headline)
                 Spacer()
-                Button("Close player", systemImage: "xmark.circle") { store.playerItem = nil }
+                if !mode.playerDetached {
+                    Button("Pop out player", systemImage: "macwindow.on.rectangle") { mode.detachPlayer() }
+                        .buttonStyle(GlowButtonStyle(compact: true))
+                }
+                Button("Close player", systemImage: "xmark.circle") {
+                    if mode.playerDetached { mode.closeDetached() } else { store.playerItem = nil }
+                }
                     .buttonStyle(GlowButtonStyle(compact: true))
             }
             InlineVideo(player: player)
@@ -89,7 +96,7 @@ struct NativePlayer: View {
                     Button(activeSkip.skipType == "op" ? "Skip opening" : "Skip ending") { skip(activeSkip) }
                         .buttonStyle(GlowButtonStyle(prominent: true))
                 }
-            }.font(.caption).toggleStyle(.switch).controlSize(.small)
+            }.font(.caption).toggleStyle(MagneticSwitchStyle()).controlSize(.small)
             Text("Space play/pause · ←/→ seek 10s · M mute · Full screen in video controls")
                 .font(.caption2).foregroundStyle(.secondary)
         }.padding(14).librarySurface(radius: 14)

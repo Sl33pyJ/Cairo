@@ -230,7 +230,7 @@ struct ScheduleBoard: View {
                         .buttonStyle(GlowButtonStyle(compact: true)).disabled(loading)
                 }
                 if !allAnime {
-                    Toggle("Filter by date", isOn: $filterDay).toggleStyle(.switch).font(.callout)
+                    Toggle("Filter by date", isOn: $filterDay).toggleStyle(MagneticSwitchStyle()).font(.callout)
                 }
                 if allAnime || filterDay { dayPicker }
                 HStack {

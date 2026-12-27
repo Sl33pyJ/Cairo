@@ -289,13 +289,9 @@ struct SettingsView: View {
                                 Toggle("Show Continue Watching", isOn: $recentLibrary)
                             }
                     SettingsGroup("Window behavior") {
-                        Toggle("Show menu bar icon", isOn: Binding(get: { mode.experimental }, set: { enabled in
-                            dismiss()
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                                mode.setExperimental(enabled, store: store, look: look)
-                            }
-                        }))
-                        Text("Click the menu bar icon to show or hide your window. Your current page stays open.")
+                        KeepRunningSetting()
+                        MagneticControlsSetting()
+                        Text("Cairo lives in the menu bar. Click its icon to open or close the panel. Right-click for Quit and settings.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                         case .activity:
@@ -328,4 +324,22 @@ struct SettingsView: View {
         if let onClose { onClose() } else { dismiss() }
     }
 
+}
+
+
+private struct KeepRunningSetting: View {
+    @AppStorage("window.keepRunning") private var keepRunning = true
+    var body: some View {
+        Toggle("Keep running when closing to menu bar", isOn: $keepRunning)
+    }
+}
+
+
+private struct MagneticControlsSetting: View {
+    @AppStorage("controls.magnetic") private var magnetic = true
+    var body: some View {
+        Toggle("Magnetic switches", isOn: $magnetic)
+        Text("Switches snap with a spring and alignment feedback where supported.")
+            .font(.caption).foregroundStyle(.secondary)
+    }
 }

@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Sl33pyJ/Cairo/releases"><img alt="Latest release" src="https://img.shields.io/badge/Release-0.3.9%20Preview-555555?style=flat-square"></a>
+  <a href="https://github.com/Sl33pyJ/Cairo/releases"><img alt="Latest release" src="https://img.shields.io/badge/Release-0.3.10%20Preview-555555?style=flat-square"></a>
   <img alt="macOS 14+" src="https://img.shields.io/badge/macOS-14%2B-555555?style=flat-square">
   <img alt="SwiftUI" src="https://img.shields.io/badge/SwiftUI-Native-555555?style=flat-square">
   <a href="https://ko-fi.com/sl33pyt0ast"><img alt="Support Sleepy Builds on Ko-fi" src="https://img.shields.io/badge/Ko--fi-Support%20Sleepy%20Builds-555555?style=flat-square"></a>
@@ -62,7 +62,7 @@ The showcase uses current Cairo window captures with fictional sample data and o
 | Community | Read linked AniList forum discussions, including matching episode threads when available. |
 | Transfers | Optionally connect qBittorrent’s Web UI. Configure automatic downloads per show for authorized media. |
 | Integrations | Optionally sync explicitly marked watched episodes to MyAnimeList. |
-| Window | The menu-bar icon is enabled by default. Click to show or hide the same window and retain your page. Right-click for navigation, settings and Quit. |
+| Window | Cairo lives in the menu bar without a Dock icon. Click to open or close the retained panel. Right-click or double-click for navigation, settings and Quit. Compatible video can pop out into a separate player window. |
 | Updates | Check GitHub releases manually or on a schedule while Cairo is open. |
 
 Episode descriptions and other metadata depend on the upstream catalog. Cairo gradually fetches downloaded episode descriptions and caches successful results for 30 days. Completed folders are playable when they contain one unambiguous video.
@@ -75,7 +75,7 @@ Cairo uses a monochrome Cinema theme by default. Choose from built-in and import
 
 - **Glass materials** — Choose Glass cards or Single surface independently of transparency. The 1–100 slider maps continuously to 0–50% transparency, with 100 as the maximum setting. System glass blur, fine grain and artwork backdrops have separate controls.
 - **Interaction feedback** — Curved edge lighting, restrained hover glow, visible selection highlights and thin illuminated sliders carry the theme through navigation and settings.
-- **Motion** — Configure page transitions, sidebar movement, hover feedback, scroll effects and ambient lighting. Set motion speed and an ambient refresh target up to 120 Hz, or enable battery saving. Page transitions use a gentle spring and retain the current window.
+- **Motion** — Configure page transitions, sidebar movement, hover feedback, scroll effects and ambient lighting. Set motion speed and an ambient refresh target up to 120 Hz, or enable battery saving. Page transitions use a gentle spring and retain the current panel. Magnetic switches snap into place with optional haptic feedback where supported.
 - **Accessibility** — Cairo respects macOS Reduce Motion and Reduce Transparency. Native scrolling and frame delivery follow macOS and the display. Native Liquid Glass is used where supported, with a material fallback.
 
 See the [Cairo design system](docs/DESIGN_SYSTEM.md) and [design review](docs/DesignReview.md) for implementation details.
