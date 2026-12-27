@@ -267,7 +267,29 @@ struct DiscoveryHome: View {
         guard !discovery.trending.isEmpty else { return nil }
         return discovery.trending[featureIndex % discovery.trending.count]
     }
+    private var searchTaskKey: String {
+        let filters = genres.sorted().joined(separator: ",")
+        return [search, filters, format, sort, String(airingOnly)].joined(separator: "|")
+    }
     var body: some View {
+        scrollContent
+        .task { if !Store.isDesignDemo { await discovery.load(api: store.api, followed: store.library.series) } }
+        .task(id: searchTaskKey) {
+            guard searching else { searchingNow = false; return }
+            searchingNow = true
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            guard !Task.isCancelled else { return }
+            await discovery.search(api: store.api, text: search, genres: genres.sorted(), format: format, sort: sort, airing: airingOnly)
+            if !Task.isCancelled { searchingNow = false }
+        }
+        .onChange(of: store.library.series.count) { _, _ in
+            Task { await discovery.loadSchedule(api: store.api, followed: store.library.series) }
+        }
+        .sheet(item: $preview) { item in
+            ExploreTitleView(item: item, openSeries: { id in preview = nil; openSeries(id) })
+        }
+    }
+    private var scrollContent: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 30) {
                 discoveryHeading
@@ -283,22 +305,6 @@ struct DiscoveryHome: View {
             }.padding(.horizontal, 32).padding(.top, 24).padding(.bottom, 32)
                 .frame(maxWidth: 1500).frame(maxWidth: .infinity)
         }
-        .task { if !Store.isDesignDemo { await discovery.load(api: store.api, followed: store.library.series) } }
-        .task(id: search + "|" + genres.sorted().joined(separator: ",") + format + sort + String(airingOnly)) {
-            guard searching else { searchingNow = false; return }
-            searchingNow = true
-            try? await Task.sleep(nanoseconds: 300_000_000)
-            guard !Task.isCancelled else { return }
-            await discovery.search(api: store.api, text: search, genres: genres.sorted(), format: format, sort: sort, airing: airingOnly)
-            if !Task.isCancelled { searchingNow = false }
-        }
-        .onChange(of: store.library.series.count) { _, _ in
-            Task { await discovery.loadSchedule(api: store.api, followed: store.library.series) }
-        }
-        .sheet(item: $preview) { item in
-            ExploreTitleView(item: item, openSeries: { id in preview = nil; openSeries(id) })
-        }
-    }
     private var discoveryHeading: some View {
                 HStack(alignment: .bottom) {
                     VStack(alignment: .leading, spacing: 7) {
