@@ -46,6 +46,32 @@ import AppKit
             let art = ProcessInfo.processInfo.environment["CAIRO_DEMO_ART"].map { URL(fileURLWithPath: $0).absoluteString }
             var series = Series(title: "Afterlight Station", query: "Afterlight Station")
             series.artworkURL = art; series.bannerURL = art; series.totalEpisodes = 12
+            if ProcessInfo.processInfo.arguments.contains("--demo-showcase") {
+                series.malID = "999999"
+                series.watchStatus = "watching"
+                let names = ["The Last Train", "A Signal in the Rain", "City of Glass", "Night Platform", "The Observatory", "Distant Lights"]
+                let video = ProcessInfo.processInfo.environment["CAIRO_DEMO_VIDEO"]
+                for (index, name) in names.enumerated() {
+                    let number = index + 1
+                    let info = EpisodeInfo(title: name, synopsis: "A station keeper follows a mysterious signal through the sleeping city, uncovering a new clue along the way.", aired: nil, duration: 24)
+                    episodeInfo["999999:\(number)"] = info
+                    episodeTitles["999999:\(number)"] = name
+                    if let video { series.downloads.append(Episode(number: number, title: name, hash: "local:demo-\(number)", localPath: video)) }
+                }
+                var details = AnimeDetails()
+                details.title = series.title
+                details.synopsis = "In a city where the last train never arrives, a young station keeper discovers a signal that could connect two distant worlds."
+                details.type = "TV"
+                details.status = "Currently Airing"
+                details.episodes = 12
+                details.duration = "24 min"
+                details.season = "Winter"
+                details.year = 2027
+                details.genres = ["Adventure", "Mystery", "Sci-Fi"].map { AnimeDetails.Named(name: $0) }
+                details.studios = [AnimeDetails.Named(name: "Fictional Studio")]
+                details.score = 8.4
+                animeDetails[series.malID] = details
+            }
             library.series = [series]; selected = series.id
             return
         }

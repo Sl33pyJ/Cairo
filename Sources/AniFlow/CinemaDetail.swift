@@ -179,6 +179,7 @@ struct DetailView: View {
                     Menu {
                         Button("Play in IINA") { store.play(episode(number)) }
                     } label: { Image(systemName: "ellipsis.circle") }
+                        .menuStyle(.borderlessButton).fixedSize()
                 }
                 if catalog == nil {
                     Button("Link local file") { store.linkLocalEpisode(series: series, number: number) }
@@ -241,6 +242,7 @@ struct DetailView: View {
                                 Menu {
                                     Button("Play in IINA") { store.play(episode(n)) }
                                 } label: { Image(systemName: "ellipsis.circle") }
+                                    .menuStyle(.borderlessButton).fixedSize()
                             }.padding(.top, 6)
                         }
                     }.padding(9).frame(maxWidth: .infinity, alignment: .leading)

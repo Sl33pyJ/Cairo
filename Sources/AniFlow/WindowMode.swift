@@ -3,7 +3,7 @@ import AppKit
 
 // The ordinary window remains alive while hidden, preserving its navigation and sheets.
 @MainActor final class WindowMode: ObservableObject {
-    @Published private(set) var experimental = UserDefaults.standard.bool(forKey: "window.experimentalMenu")
+    @Published private(set) var experimental = !Store.isDesignDemo && UserDefaults.standard.bool(forKey: "window.experimentalMenu")
     private weak var window: NSWindow?
     private var statusItem: NSStatusItem?
     private var popover: NSPopover?
@@ -17,6 +17,7 @@ import AppKit
 
     func register(_ window: NSWindow) {
         self.window = window
+        if Store.isDesignDemo { window.center(); return }
         if !experimental && !UserDefaults.standard.bool(forKey: "window.fitted") {
             if let screen = window.screen ?? NSScreen.main {
                 window.setFrame(screen.visibleFrame, display: true)

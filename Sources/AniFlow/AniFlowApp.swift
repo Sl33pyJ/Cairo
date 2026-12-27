@@ -11,7 +11,7 @@ import AppKit
                 .preferredColorScheme(look.style.scheme).tint(look.style.accent)
                 .onOpenURL { url in Task { await store.callback(url) } }
                 .frame(minWidth: 920, minHeight: 650)
-        }.windowStyle(.hiddenTitleBar).defaultSize(width: 1440, height: 900)
+        }.windowStyle(.hiddenTitleBar).defaultSize(width: Store.isDesignDemo ? 1100 : 1440, height: Store.isDesignDemo ? 740 : 900)
         .commands {
             CommandGroup(replacing: .newItem) { Button("Follow anime…") { store.adding = true }.keyboardShortcut("n") }
             CommandGroup(replacing: .appSettings) { Button("Settings…") { mode.show(); store.settings = true }.keyboardShortcut(",") }
@@ -144,6 +144,11 @@ struct MainView: View {
         .sheet(isPresented: $store.adding) { SeriesEditor() }
         .onAppear {
             if Store.isDesignDemo {
+                NSApp.setActivationPolicy(.regular)
+                NSApp.activate(ignoringOtherApps: true)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                    NSApp.windows.first(where: { $0.canBecomeMain && $0.frame.width > 500 })?.makeKeyAndOrderFront(nil)
+                }
                 section = .detail
                 if ProcessInfo.processInfo.arguments.contains("--demo-settings") { store.settings = true }
                 return
