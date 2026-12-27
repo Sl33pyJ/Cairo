@@ -43,9 +43,11 @@ extension Color {
 }
 @MainActor final class Appearance: ObservableObject {
     @Published var theme: LibraryTheme {
+        willSet { saveMaterialProfile() }
         didSet {
             defaults.set(theme.rawValue, forKey: "appearance.theme")
             imported = nil; overrides = [:]
+            loadMaterialProfile()
         }
     }
     @Published var imported: String? {
@@ -75,7 +77,21 @@ extension Color {
         return overrides[role] ?? values[role] ?? 0xffffff
     }
     var selectedName: String { imported ?? theme.rawValue }
-    func select(_ entry: PaletteEntry) { imported = entry.id; overrides = [:] }
+    func select(_ entry: PaletteEntry) {
+        saveMaterialProfile()
+        imported = entry.id; overrides = [:]
+        loadMaterialProfile()
+    }
+    private func saveMaterialProfile() {
+        defaults.set(["window": opacity, "settings": panelTint, "clear": clearWindow ? 1.0 : 0.0],
+                     forKey: "appearance.materialProfile." + selectedName)
+    }
+    private func loadMaterialProfile() {
+        let profile = defaults.dictionary(forKey: "appearance.materialProfile." + selectedName) as? [String: Double]
+        opacity = profile?["window"] ?? 0.86
+        panelTint = profile?["settings"] ?? 0.42
+        clearWindow = (profile?["clear"] ?? 0) > 0.5
+    }
     @Published var opacity: Double { didSet { defaults.set(opacity, forKey: "appearance.opacity") } }
     @Published var glass: Bool { didSet { defaults.set(glass, forKey: "appearance.glass") } }
     @Published var clearWindow: Bool { didSet { defaults.set(clearWindow, forKey: "appearance.clearWindow") } }
@@ -304,8 +320,79 @@ struct EmberSlider: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack { Text(label); Spacer(); Text("\(Int(value * 100))%").monospacedDigit().foregroundStyle(look.style.muted) }.font(.system(size: 12))
-            Slider(value: $value, in: range).tint(look.style.accent).controlSize(.small).accessibilityLabel(label)
+            CairoSlider(value: $value, range: range, label: label)
         }
+    }
+}
+
+struct CairoSlider: View {
+    @EnvironmentObject private var look: Appearance
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var hovering = false
+    @State private var dragging = false
+    @FocusState private var focused: Bool
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+    let label: String
+    var step: Double? = nil
+    private let knob: CGFloat = 12
+    private var fraction: Double {
+        guard range.upperBound > range.lowerBound else { return 0 }
+        return min(1, max(0, (value - range.lowerBound) / (range.upperBound - range.lowerBound)))
+    }
+    private func setFraction(_ fraction: Double) {
+        let raw = range.lowerBound + min(1, max(0, fraction)) * (range.upperBound - range.lowerBound)
+        let snapped = step.map { range.lowerBound + ((raw - range.lowerBound) / $0).rounded() * $0 } ?? raw
+        value = min(range.upperBound, max(range.lowerBound, snapped))
+    }
+    var body: some View {
+        GeometryReader { geo in
+            let width = max(1, geo.size.width - knob)
+            let x = width * fraction
+            let lit = enabled && look.bloom && (hovering || dragging || focused)
+            ZStack(alignment: .leading) {
+                Capsule().fill(look.style.foreground.opacity(0.16))
+                    .frame(height: 3).padding(.horizontal, knob / 2)
+                Capsule().fill(look.style.accent)
+                    .frame(width: max(3, x), height: 3)
+                    .shadow(color: look.style.highlight.opacity(lit ? look.glowStrength * 0.65 : 0), radius: 5)
+                    .offset(x: knob / 2)
+                Circle().fill(look.style.highlight)
+                    .overlay(Circle().strokeBorder(look.style.accent.opacity(0.75), lineWidth: 1))
+                    .frame(width: knob, height: knob)
+                    .shadow(color: look.style.highlight.opacity(lit ? look.glowStrength : 0.15), radius: lit ? 6 : 2)
+                    .offset(x: x)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0).onChanged { gesture in
+                guard enabled else { return }
+                dragging = true
+                setFraction((gesture.location.x - knob / 2) / width)
+            }.onEnded { _ in dragging = false })
+        }
+        .frame(height: 24)
+        .opacity(enabled ? 1 : 0.4)
+        .focusable(enabled)
+        .focused($focused)
+        .onKeyPress(.leftArrow) { adjust(-1); return .handled }
+        .onKeyPress(.rightArrow) { adjust(1); return .handled }
+        .onHover { hovering = $0 }
+        .animation(reduced ? nil : look.controlAnimation, value: hovering)
+        .accessibilityLabel(label)
+        .accessibilityValue(Text("\(Int(fraction * 100)) percent"))
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: adjust(1)
+            case .decrement: adjust(-1)
+            @unknown default: break
+            }
+        }
+    }
+    private func adjust(_ direction: Double) {
+        let increment = step ?? (range.upperBound - range.lowerBound) / 100
+        value = min(range.upperBound, max(range.lowerBound, value + direction * increment))
     }
 }
 struct LocalPoster: View {

@@ -70,13 +70,15 @@ Run the test suite with `swift test -c release`. The build script creates an ad 
 
 Settings → Appearance includes palettes, glass surfaces, tint strength, artwork backdrops and backdrop resolution. Settings → Motion controls page, sidebar, hover and scroll effects, ambient light, refresh targets and battery saving.
 
-For a transparent window, enable Clear window background under Appearance → Materials. This removes the window's system blur and tint. Cards remain visible. For blurred glass, leave this option off and adjust Window tint strength. Settings tint strength controls the settings panel separately.
+Under Appearance → Materials, adjust Window transparency and Settings transparency. Each theme remembers its material settings. At 100% window transparency, Cairo removes the window's system blur and tint. Cards remain visible. Hover over the sliders for a subtle glow.
+
+Settings → Connections offers optional local encrypted credential storage to avoid repeated Keychain prompts. Enable Remember credentials on this Mac and approve access to existing Keychain items when requested. The encryption key is stored in the same private, user-only folder on this Mac, so this option offers weaker protection against other processes running as your user than Keychain. Background Keychain reads never show authentication dialogs. Use Unlock saved Keychain credentials for the current session when needed.
 
 Native controls and scrolling follow macOS scheduling and the display’s capabilities. The refresh target controls Cairo’s ambient animation. Reduce Motion and Reduce Transparency are respected. High-resolution artwork depends on the source image.
 
 ## Privacy
 
-Your library and playback positions are stored locally under `~/Library/Application Support/AniFlow`. Credentials are stored in Keychain. Discovery and schedule queries use AniList. Metadata may use Jikan or AniList. Artwork is fetched from the metadata provider. Configured release checks contact Nyaa. Optional MAL sync and qBittorrent connections use your supplied credentials.
+Your library and playback positions are stored locally under `~/Library/Application Support/AniFlow`. Credentials use Keychain by default, with optional local encrypted storage described above. Discovery and schedule queries use AniList. Metadata may use Jikan or AniList. Artwork is fetched from the metadata provider. Configured release checks contact Nyaa. Optional MAL sync and qBittorrent connections use your supplied credentials.
 
 No personal library, credentials, downloaded media or local backups are included in this repository. Review third-party service privacy policies before connecting them.
 

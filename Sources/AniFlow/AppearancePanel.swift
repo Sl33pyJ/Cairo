@@ -13,6 +13,15 @@ struct AppearancePanel: View {
     @State private var query = ""
     @State private var brightness = "All"
     private let roles = ["Background", "Accent", "Highlight", "Text"]
+    private var windowTransparency: Binding<Double> {
+        Binding(get: { look.clearWindow ? 1 : 1 - look.opacity }, set: {
+            look.opacity = 1 - $0
+            look.clearWindow = $0 >= 0.995
+        })
+    }
+    private var settingsTransparency: Binding<Double> {
+        Binding(get: { 1 - look.panelTint }, set: { look.panelTint = 1 - $0 })
+    }
     private var matches: [PaletteEntry] {
         PaletteEntry.all.filter {
             (query.isEmpty || $0.name.localizedCaseInsensitiveContains(query)) &&
@@ -82,8 +91,8 @@ struct AppearancePanel: View {
                     Spacer()
                     Text(String(format: "%.2f×", look.motionSpeed)).monospacedDigit().foregroundStyle(.secondary)
                 }
-                Slider(value: $look.motionSpeed, in: 0.65...1.5, step: 0.05)
-                    .accessibilityLabel("Transition speed").disabled(!look.motion)
+                CairoSlider(value: $look.motionSpeed, range: 0.65...1.5, label: "Transition speed", step: 0.05)
+                    .disabled(!look.motion)
             }
             PreferenceCard("Animation details", icon: "slider.horizontal.3") {
                 Toggle("Scroll feedback", isOn: $look.scrollEffects)
@@ -156,8 +165,8 @@ struct AppearancePanel: View {
                 Text("Clear mode removes the window tint and system blur. Cards and text remain visible. Turn it off for blurred system glass.")
                     .font(.caption).foregroundStyle(look.style.muted)
                 Toggle("Individual cards", isOn: $look.cardSurfaces)
-                EmberSlider(value: $look.opacity, label: "Window tint strength").disabled(!look.glass || look.clearWindow || reduceTransparency)
-                EmberSlider(value: $look.panelTint, range: 0...1, label: "Settings tint strength").disabled(!look.glass || reduceTransparency)
+                EmberSlider(value: windowTransparency, label: "Window transparency").disabled(!look.glass || reduceTransparency)
+                EmberSlider(value: settingsTransparency, label: "Settings transparency").disabled(!look.glass || reduceTransparency)
                 Picker("Backdrop resolution", selection: $look.artworkQuality) {
                     Text("High").tag("High")
                     Text("Balanced").tag("Balanced")

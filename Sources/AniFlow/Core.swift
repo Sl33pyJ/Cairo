@@ -120,25 +120,6 @@ final class FeedParser: NSObject, XMLParserDelegate {
         releases.append(Release(title: title.trimmingCharacters(in: .whitespacesAndNewlines), link: link, hash: hash, seeders: max(0, Int(values["nyaa:seeders", default: "0"].trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0), leechers: leechers, size: size?.isEmpty == false ? size : nil))
     }
 }
-enum Vault {
-    static func get(_ key: String) -> String {
-        let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "app.aniflow", kSecAttrAccount as String: key, kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne]
-        var result: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let data = result as? Data else { return "" }
-        return String(data: data, encoding: .utf8) ?? ""
-    }
-    static func set(_ key: String, _ value: String) throws {
-        let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "app.aniflow", kSecAttrAccount as String: key]
-        let attributes: [String: Any] = [kSecValueData as String: Data(value.utf8)]
-        let update = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
-        if update == errSecItemNotFound {
-            var item = query; item.merge(attributes) { _, new in new }
-            item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-            guard SecItemAdd(item as CFDictionary, nil) == errSecSuccess else { throw AppError.message("Could not save credentials to Keychain.") }; return
-        }
-        guard update == errSecSuccess else { throw AppError.message("Could not update Keychain credentials.") }
-    }
-}
 func formBody(_ fields: [String: String]) -> Data {
     var parts = URLComponents(); parts.queryItems = fields.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) }
     return Data((parts.percentEncodedQuery ?? "").replacingOccurrences(of: "+", with: "%2B").utf8)

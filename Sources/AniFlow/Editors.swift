@@ -107,6 +107,7 @@ struct SettingsView: View {
     @AppStorage("library.grid.sort") private var librarySort = "Title"
     @ObservedObject private var updates = AppUpdates.shared
     @State private var githubToken = ""
+    @State private var localCredentials = Vault.usesLocalStorage
     @State private var page: SettingsPage = .style
     var body: some View {
         VStack(spacing: 0) {
@@ -176,6 +177,31 @@ struct SettingsView: View {
                     }
 
                         case .connections:
+                    SettingsGroup("Credential storage") {
+                        Toggle("Remember credentials on this Mac", isOn: Binding(
+                            get: { localCredentials },
+                            set: { enabled in
+                                do {
+                                    try Vault.setLocalStorage(enabled)
+                                    localCredentials = enabled
+                                    password = Vault.get("qbit-password"); initialPassword = password
+                                    githubToken = Vault.get("github-release-read")
+                                    status = enabled ? "Local credential storage enabled." : "Credentials moved back to Keychain."
+                                } catch { status = error.localizedDescription }
+                            }))
+                        Text("Optional local storage encrypts credentials in a private folder with a key stored on this Mac. Other processes running as your user may access that key. Keychain offers stronger protection. Existing Keychain entries are retained.")
+                            .font(.caption).foregroundStyle(look.style.muted)
+                        Button("Unlock saved Keychain credentials") {
+                            do {
+                                try Vault.unlockKeychain()
+                                password = Vault.get("qbit-password"); initialPassword = password
+                                githubToken = Vault.get("github-release-read")
+                                status = "Keychain credentials unlocked for this session."
+                            } catch { status = error.localizedDescription }
+                        }.disabled(localCredentials)
+                        Text("Background checks never ask for your login password. Unlock once here if saved Keychain credentials are unavailable.")
+                            .font(.caption).foregroundStyle(look.style.muted)
+                    }
                     SettingsGroup("qBittorrent") {
                         Text("In qBittorrent → Settings → Web UI, enable the Web User Interface. Use its address and credentials below.").font(.caption).foregroundStyle(.secondary)
                         HStack {

@@ -1,6 +1,24 @@
 import XCTest
 @testable import AniFlow
 final class CoreTests: XCTestCase {
+    func testThemeMaterialPreferencesAreRestored() async {
+        await MainActor.run {
+            let name = "CairoTests.materials.\(UUID().uuidString)"
+            let defaults = UserDefaults(suiteName: name)!
+            defer { defaults.removePersistentDomain(forName: name) }
+            let look = Appearance(defaults: defaults)
+            look.opacity = 0.23
+            look.panelTint = 0.31
+            look.clearWindow = true
+            look.theme = .ember
+            XCTAssertFalse(look.clearWindow)
+            look.opacity = 0.75
+            look.theme = .cinema
+            XCTAssertEqual(look.opacity, 0.23, accuracy: 0.001)
+            XCTAssertEqual(look.panelTint, 0.31, accuracy: 0.001)
+            XCTAssertTrue(look.clearWindow)
+        }
+    }
     func testReleaseVersionComparison() throws {
         XCTAssertNil(ReleaseVersion(""))
         XCTAssertNil(ReleaseVersion("invalid"))
