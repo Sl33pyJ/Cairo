@@ -18,3 +18,8 @@ docs/WebUISetup.json
 docs/DownloadSmokeTest.json
 docs/OrganizationSummary.json
 scripts/reconcile_library.py
+__pycache__/
+*.pyc
+linux/dist/
+linux/.venv/
+linux/.vm-setup.sh

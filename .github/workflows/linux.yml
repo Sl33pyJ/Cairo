@@ -1,0 +1,58 @@
+name: Linux checks and packages
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            arch: x86_64
+          - runner: ubuntu-24.04-arm
+            arch: aarch64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y binutils file squashfs-tools libsm6 libice6 libxcb-shape0 libxcb-randr0 libxcb-render0 libxcb-xfixes0 libxcb-sync1 libxcb-xinerama0 libegl1 libgl1 libfontconfig1 libpulse0 libnss3 libxkbcommon0 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-xkb1 libx11-6 libxrender1 libxext6 libxi6 libgbm1 libxcomposite1 libxdamage1 libxrandr2
+      - name: Install build dependencies
+        run: python -m pip install -r linux/requirements-build.txt
+      - name: Test
+        env:
+          QT_QPA_PLATFORM: offscreen
+          XDG_CONFIG_HOME: /tmp/cairo-test-config
+        run: python -m unittest discover -s linux/tests -v
+      - name: Get AppImage tool
+        run: |
+          curl --fail --location --retry 3 "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-${{ matrix.arch }}.AppImage" -o "$RUNNER_TEMP/appimagetool"
+          chmod +x "$RUNNER_TEMP/appimagetool"
+      - name: Package
+        env:
+          APPIMAGETOOL: ${{ runner.temp }}/appimagetool
+        run: linux/package.sh
+      - name: Smoke-test packaged app
+        env:
+          QT_QPA_PLATFORM: offscreen
+          XDG_CONFIG_HOME: /tmp/cairo-package-test
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+        run: |
+          linux/dist/Cairo-${{ matrix.arch }}.AppImage --smoke-test
+          tar -xzf linux/dist/Cairo-${{ matrix.arch }}.tar.gz -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/Cairo/AppRun" --smoke-test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Cairo-Linux-${{ matrix.arch }}
+          path: |
+            linux/dist/Cairo-*.tar.gz
+            linux/dist/Cairo-*.AppImage
+            linux/dist/SHA256SUMS-*
+          if-no-files-found: error

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Cairo
+Comment=Personal anime library and playback
+Exec=Cairo
+Icon=cairo
+Categories=AudioVideo;Video;Player;
+Terminal=false

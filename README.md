@@ -4,12 +4,12 @@
 
 <h1 align="center">Cairo</h1>
 <p align="center">
-  <b>Your anime library, beautifully at home on macOS.</b><br>
+  <b>Your anime library, at home on macOS and Linux.</b><br>
   Discover series, organize episodes, follow airing schedules and pick up where you left off.
 </p>
 
 <p align="center">
-  <a href="https://github.com/Sl33pyJ/Cairo/releases"><img alt="Latest release" src="https://img.shields.io/badge/Release-0.3.10%20Preview-555555?style=flat-square"></a>
+  <a href="https://github.com/Sl33pyJ/Cairo/releases"><img alt="Latest release" src="https://img.shields.io/badge/Release-0.3.11%20Preview-555555?style=flat-square"></a>
   <img alt="macOS 14+" src="https://img.shields.io/badge/macOS-14%2B-555555?style=flat-square">
   <img alt="SwiftUI" src="https://img.shields.io/badge/SwiftUI-Native-555555?style=flat-square">
   <a href="https://ko-fi.com/sl33pyt0ast"><img alt="Support Sleepy Builds on Ko-fi" src="https://img.shields.io/badge/Ko--fi-Support%20Sleepy%20Builds-555555?style=flat-square"></a>
@@ -87,6 +87,14 @@ Support independent development by <b>Sleepy Builds</b>.<br><br>
 <a href="https://ko-fi.com/sl33pyt0ast"><img alt="Support on Ko-fi" src="https://img.shields.io/badge/☕_Support_on_Ko--fi-242424?style=for-the-badge"></a></p>
 
 ---
+
+## Linux
+
+Cairo also runs on Linux with a native Qt interface. Download the matching
+x86-64 or ARM64 AppImage or portable archive from
+[Releases](https://github.com/Sl33pyJ/Cairo/releases). See the
+[Linux installation and build guide](linux/README.md) for requirements,
+migration and platform differences.
 
 ## Install
 
