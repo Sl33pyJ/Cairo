@@ -1,0 +1,269 @@
+import SwiftUI
+import AppKit
+
+struct SeriesEditor: View {
+    @EnvironmentObject var store: Store
+    @EnvironmentObject var look: Appearance
+    var accent: Color { look.style.accent }
+    @Environment(\.dismiss) var dismiss
+    var existing: Series?
+    @State private var draft = Series(title: "", query: "")
+    var body: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            HStack { Image(systemName: "sparkles").foregroundStyle(accent); Text(existing == nil ? "Follow something good." : "Fine-tune your show.").font(.title2.bold()) }
+            Form {
+                TextField("Anime name", text: $draft.title)
+                TextField("Nyaa search name", text: $draft.query)
+                Text("Use the release’s exact anime title. Include the season in the search name when needed.").font(.caption).foregroundStyle(.secondary)
+                Stepper("Start from episode \(draft.nextEpisode)", value: $draft.nextEpisode, in: 1...9999)
+                Stepper("Already watched: \(draft.watched)", value: $draft.watched, in: 0...9999)
+                Picker("Quality", selection: $draft.quality) { Text("1080p").tag("1080p"); Text("720p").tag("720p"); Text("2160p").tag("2160p"); Text("Any").tag("") }
+                TextField("Release group (optional)", text: $draft.group)
+                Text("For example: SubsPlease. Enter without square brackets.").font(.caption).foregroundStyle(.secondary)
+                TextField("MyAnimeList anime ID", text: $draft.malID)
+                Picker("Your watch status", selection: Binding(get: { draft.watchStatus ?? "watching" }, set: { draft.watchStatus = $0 })) {
+                    Text("Watching").tag("watching")
+                    Text("Completed").tag("completed")
+                    Text("On hold").tag("onHold")
+                }
+                Text("The number in myanimelist.net/anime/NUMBER/title. Check the season matches. Leave blank for local tracking.").font(.caption).foregroundStyle(.secondary)
+                Toggle("Automatically download new episodes", isOn: $draft.automatic)
+                Toggle("Check for new releases", isOn: Binding(get: { draft.notifyReleases != false }, set: { draft.notifyReleases = $0 }))
+            }.formStyle(.grouped).scrollContentBackground(.hidden)
+            HStack { Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction); Spacer(); Button(existing == nil ? "Follow anime" : "Save changes") {
+                draft.title = draft.title.trimmingCharacters(in: .whitespacesAndNewlines)
+                draft.query = draft.query.trimmingCharacters(in: .whitespacesAndNewlines)
+                if draft.query.isEmpty { draft.query = draft.title }
+                draft.group = draft.group.trimmingCharacters(in: CharacterSet(charactersIn: "[] "))
+                draft.malID = draft.malID.trimmingCharacters(in: .whitespacesAndNewlines)
+                if draft.malID != existing?.malID { draft.airingStatus = nil; draft.airingCheckedAt = nil }
+                if draft.watchStatus == "completed" || draft.watchStatus == "onHold" { draft.automatic = false }
+                if existing == nil { store.add(draft) } else { store.update(draft) }
+                dismiss()
+            }.buttonStyle(GlowButtonStyle(prominent: true)).keyboardShortcut(.defaultAction).disabled(draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) }
+        }.padding(26).frame(width: 560, height: 660).background { LibraryBackdrop() }.preferredColorScheme(look.style.scheme).tint(accent)
+        .onAppear { if let existing { draft = existing } }
+    }
+}
+private enum SettingsPage: String, CaseIterable, Identifiable {
+    case style = "Appearance", motion = "Motion", library = "Library", connections = "Connections", activity = "Activity", window = "Window"
+    var id: String { rawValue }
+    var icon: String {
+        switch self {
+        case .style: "circle.lefthalf.filled"
+        case .motion: "waveform.path"
+        case .library: "books.vertical"
+        case .connections: "point.3.connected.trianglepath.dotted"
+        case .activity: "bell.badge"
+        case .window: "macwindow"
+        }
+    }
+    var subtitle: String {
+        switch self {
+        case .style: "Color, surfaces and visual character."
+        case .motion: "Transitions, feedback and energy use."
+        case .library: "Folders, organization and playback."
+        case .connections: "External services and credentials."
+        case .activity: "Release checks and notifications."
+        case .window: "Window, sidebar and menu bar behavior."
+        }
+    }
+}
+private struct SettingsGroup<Content: View>: View {
+    let title: String
+    @ViewBuilder var content: Content
+    init(_ title: String, @ViewBuilder content: () -> Content) {
+        self.title = title; self.content = content()
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(title).font(.system(size: 15, weight: .semibold))
+            content
+        }.frame(maxWidth: .infinity, alignment: .leading)
+            .padding(18).librarySurface(radius: 17)
+            .buttonStyle(GlowButtonStyle())
+            .toggleStyle(SettingsSwitchStyle())
+    }
+}
+struct SettingsView: View {
+    var onClose: (() -> Void)? = nil
+    var artworkURL: String? = nil
+    @EnvironmentObject var mode: WindowMode
+    @EnvironmentObject var store: Store
+    @EnvironmentObject var look: Appearance
+    var accent: Color { look.style.accent }
+    @Environment(\.dismiss) var dismiss
+    @State private var password = ""
+    @State private var callback = ""
+    @State private var initialPassword = ""
+    @State private var status = ""
+    @AppStorage("window.sidebarExpanded") private var sidebarExpanded = true
+    @AppStorage("window.recentLibrary") private var recentLibrary = true
+    @AppStorage("library.grid.density") private var density = "Comfortable"
+    @AppStorage("library.grid.status") private var libraryStatus = "All"
+    @AppStorage("library.grid.sort") private var librarySort = "Title"
+    @State private var page: SettingsPage = .style
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                KairoMark(color: accent).frame(width: 36, height: 36)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Settings").font(.system(size: 21, weight: .semibold)).tracking(-0.6)
+                    Text("Cairo preferences").font(.system(size: 11)).foregroundStyle(look.style.muted)
+                }
+                Spacer()
+                Button("Done") {
+                    do {
+                        if password != initialPassword { try Vault.set("qbit-password", password) }
+                        store.save(); close()
+                    } catch { status = error.localizedDescription }
+                }.buttonStyle(GlowButtonStyle(prominent: true)).keyboardShortcut(.defaultAction)
+            }.padding(20)
+            Rectangle().fill(look.style.foreground.opacity(0.09)).frame(height: 1)
+            HStack(alignment: .top, spacing: 0) {
+                VStack(alignment: .leading, spacing: 5) {
+                    ForEach(SettingsPage.allCases) { item in
+                        Button {
+                            page = item
+                        } label: {
+                            Label(item.rawValue, systemImage: item.icon)
+                                .font(.system(size: 13, weight: page == item ? .semibold : .medium))
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 12).padding(.vertical, 11)
+                                .background(look.style.foreground.opacity(page == item ? 0.11 : 0), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                    }
+                    Spacer()
+                    Text("Changes save locally").font(.system(size: 10)).foregroundStyle(look.style.muted).padding(10)
+                }.padding(12).frame(width: 175).frame(maxHeight: .infinity, alignment: .top)
+                Rectangle().fill(look.style.foreground.opacity(0.08)).frame(width: 1)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        Text(page.rawValue).font(.system(size: 28, weight: .semibold)).tracking(-0.9)
+                        Text(page.subtitle).font(.system(size: 13)).foregroundStyle(look.style.muted)
+                        switch page {
+                        case .style, .motion:
+                            AppearancePanel(embeddedPage: page == .style ? "Style" : "Motion")
+                            Button("Reset appearance") {
+                                look.theme = .cinema; look.glass = true; look.bloom = true; look.resetMotion()
+                                look.grain = true; look.opacity = 0.86; look.cardSurfaces = true; look.glowStrength = 0.65
+                            }.buttonStyle(GlowButtonStyle())
+                        case .library:
+                            SettingsGroup("Library view") {
+                                Picker("Poster density", selection: $density) {
+                                    ForEach(["Compact", "Comfortable", "Large"], id: \.self) { Text($0).tag($0) }
+                                }.pickerStyle(.segmented)
+                                Picker("Status filter", selection: $libraryStatus) {
+                                    ForEach(["All", "Watching", "Completed", "On hold", "Currently airing", "Upcoming", "Finished airing"], id: \.self) { Text($0).tag($0) }
+                                }
+                                Picker("Sort order", selection: $librarySort) {
+                                    ForEach(["Title", "Recently watched", "New releases"], id: \.self) { Text($0).tag($0) }
+                                }
+                            }
+                    SettingsGroup("Download destination") {
+                        Text(store.library.preferences.destination).font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
+                        Button("Choose folder…") { store.chooseFolder() }
+                        Text("Each anime gets its own folder. The drive must be mounted.").font(.caption).foregroundStyle(.secondary)
+                    }
+                    SettingsGroup("IINA playback tracking") {
+                        Text("Cairo tracks files launched from the app. To track an independently opened IINA session, enable Advanced settings in IINA and set the mpv option input-ipc-server to the path copied below. Restart playback after changing the option. Link the video to its episode in Cairo first.")
+                            .font(.caption).foregroundStyle(.secondary)
+                        Button("Copy IINA socket path") { store.copyIINASocketPath(); status = "Socket path copied to clipboard." }
+                    }
+                    SettingsGroup("Library organization") {
+                        Text("Sort existing episodes into show and season folders, with clean episode names. Files managed by qBittorrent are skipped to preserve its paths. An undo manifest is saved before moving files.").font(.caption).foregroundStyle(.secondary)
+                        Button("Organize existing episodes") { Task { await store.organizeLibrary() } }.disabled(store.busy)
+                    }
+
+                        case .connections:
+                    SettingsGroup("qBittorrent") {
+                        Text("In qBittorrent → Settings → Web UI, enable the Web User Interface. Use its address and credentials below.").font(.caption).foregroundStyle(.secondary)
+                        HStack {
+                            Button("Open qBittorrent") {
+                                if let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "org.qbittorrent.qBittorrent") { NSWorkspace.shared.open(app) }
+                                else { status = "qBittorrent was not found in Applications." }
+                            }
+                            Button("Open Web UI") { if let url = URL(string: store.library.preferences.qbitURL) { NSWorkspace.shared.open(url) } }
+                        }
+                        TextField("Web UI URL", text: $store.library.preferences.qbitURL)
+                        TextField("Username", text: $store.library.preferences.username)
+                        SecureField("Web UI password", text: $password)
+                        Button("Save credentials & test connection") {
+                            do {
+                                if password != initialPassword { try Vault.set("qbit-password", password); initialPassword = password }
+                                store.save()
+                                status = "Testing qBittorrent connection…"
+                                Task {
+                                    do {
+                                        store.torrents = try await store.api.torrents(store.library.preferences)
+                                        status = "Connected to qBittorrent · \(store.torrents.count) torrents"
+                                        store.connectionIssue = nil
+                                        if store.library.confirmQueuedManualDownloads(hashes: Set(store.torrents.map(\.hash))) { store.save() }
+                                        store.message = status
+                                    } catch { status = error.localizedDescription }
+                                }
+                            }
+                            catch { status = error.localizedDescription }
+                        }
+                    }
+                    SettingsGroup("MyAnimeList · sync only after you mark watched") {
+                        Text("Create a MAL API application with app type Other and redirect URL aniflow://oauth. Paste its client ID here, then connect. Credentials are stored in macOS Keychain.").font(.caption).foregroundStyle(.secondary)
+                        Link("Open MAL API configuration", destination: URL(string: "https://myanimelist.net/apiconfig")!)
+                        TextField("MAL client ID", text: $store.library.preferences.clientID)
+                        HStack {
+                            Button("Connect MyAnimeList") { store.authorizeMAL() }
+                            Text(Vault.get("mal-access").isEmpty ? "Not connected" : "Connected").font(.caption).foregroundStyle(.secondary)
+                        }
+                        Text("If the browser doesn’t return to AniFlow, paste the complete redirect URL below.").font(.caption).foregroundStyle(.secondary)
+                        TextField("aniflow://oauth?code=…&state=…", text: $callback)
+                        Button("Finish connection") { if let url = URL(string: callback) { Task { await store.callback(url) } } }.disabled(callback.isEmpty)
+                    }
+
+                        case .window:
+                            SettingsGroup("Sidebar") {
+                                Toggle("Show sidebar labels", isOn: $sidebarExpanded)
+                                Toggle("Show recent library", isOn: $recentLibrary)
+                            }
+                    SettingsGroup("Window behavior") {
+                        Toggle("Experimental menu bar mode", isOn: Binding(get: { mode.experimental }, set: { enabled in
+                            dismiss()
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                                mode.setExperimental(enabled, store: store, look: look)
+                            }
+                        }))
+                        Text("Hide the Dock icon and open the full interface from the menu bar. Click outside to close it. You can return to a normal window here or from the Cairo menu.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                        case .activity:
+                    SettingsGroup("Automation") {
+                        Stepper("Check for releases every \(store.library.preferences.interval) minutes", value: $store.library.preferences.interval, in: 1...120)
+                        Toggle("Notify me when an episode is available", isOn: Binding(get: { store.library.preferences.releaseNotifications == true }, set: { enabled in Task { await store.setReleaseNotifications(enabled) } }))
+                        Button("Check for releases now") { Task { await store.checkReleases(force: true) } }.disabled(store.checkingReleases)
+                        Text(store.checkingReleases ? "Checking releases…" : store.releaseCheckMessage).font(.caption).foregroundStyle(.secondary)
+                        Text("Checks run while AniFlow is open and your Mac is awake. Notifications offer View releases or Not now. Downloads require your click unless auto-download is enabled for that show.").font(.caption).foregroundStyle(.secondary)
+                    }
+                        }
+                        if !status.isEmpty {
+                            Text(status).font(.caption).foregroundStyle(look.style.muted).textSelection(.enabled)
+                        }
+                    }.frame(maxWidth: .infinity, alignment: .leading).padding(22)
+                    .id(page)
+                }.scrollIndicators(.automatic)
+            }
+        }.frame(width: 780, height: 650).foregroundStyle(look.style.foreground)
+            .background {
+                SettingsGlass(artworkURL: artworkURL).clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(look.style.foreground.opacity(0.16), lineWidth: 0.8).allowsHitTesting(false))
+            .preferredColorScheme(look.style.scheme).tint(accent)
+            .onExitCommand { close() }
+            .onAppear { password = Vault.get("qbit-password"); initialPassword = password }
+    }
+    private func close() {
+        if let onClose { onClose() } else { dismiss() }
+    }
+
+}

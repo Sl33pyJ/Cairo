@@ -1,0 +1,19 @@
+name: macOS checks
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Swift version
+        run: swift --version
+      - name: Tests
+        run: swift test -c release
+      - name: Build and verify app
+        run: |
+          ./build.sh
+          codesign --verify --deep --strict dist/Cairo.app

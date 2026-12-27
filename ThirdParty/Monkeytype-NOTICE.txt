@@ -1,0 +1,10 @@
+Monkeytype color themes
+Copyright Monkeytype contributors
+
+Palette values adapted via Arcveil's Themes/monkeytype.json.
+Original source
+https://github.com/monkeytypegame/monkeytype/blob/b03a2876651ae88743037329418e94128a29a317/frontend/src/ts/constants/themes.ts
+
+Licensed under GNU GPL version 3. See GPL-3.0.txt.
+Kairo adapts the background, main, caret and text values for its appearance roles.
+Kairo is independent of Monkeytype.

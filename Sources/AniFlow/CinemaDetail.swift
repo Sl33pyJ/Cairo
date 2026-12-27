@@ -1,0 +1,285 @@
+import SwiftUI
+import AppKit
+
+private struct EpisodePreview: View {
+    let series: Series
+    let video: URL?
+    @State private var frame: NSImage?
+    var body: some View {
+        GeometryReader { geo in
+            ZStack {
+                Color(hex: 0x171719)
+                if let frame {
+                    Image(nsImage: frame).resizable().scaledToFill()
+                } else {
+                    LocalPoster(series: series).frame(width: geo.size.width, height: geo.size.height)
+                        .blur(radius: 35).opacity(0.55)
+                }
+                LinearGradient(colors: [.clear, .black.opacity(0.55)], startPoint: .center, endPoint: .bottom)
+            }.frame(width: geo.size.width, height: geo.size.height).clipped()
+        }.task(id: video) {
+            frame = nil
+            if let video, let url = await EpisodeThumbnailCache.shared.imageURL(for: video), !Task.isCancelled {
+                frame = NSImage(contentsOf: url)
+            }
+        }
+    }
+}
+
+struct DetailView: View {
+    @EnvironmentObject var store: Store
+    @EnvironmentObject var look: Appearance
+    let series: Series
+    @State private var selection: Int?
+    @State private var query = ""
+    @State private var localOnly = false
+    @State private var showReleases = false
+    @State private var editing = false
+    @State private var deleting = false
+    @State private var detailError: String?
+    private var accent: Color { look.style.accent }
+    private var number: Int {
+        selection ?? series.downloads.filter { !$0.watched }.sorted { $0.number < $1.number }.first?.number ??
+            (series.watchStatus == "completed" ? series.downloads.map(\.number).max() : nil) ?? series.nextEpisode
+    }
+    private func episode(_ n: Int) -> Episode {
+        series.downloads.first { $0.number == n } ?? Episode(number: n, title: "", hash: "")
+    }
+    private var info: EpisodeInfo? { store.episodeInfo[store.infoKey(series, number)] }
+    private var details: AnimeDetails? { store.animeDetails[series.malID] }
+    private func title(_ n: Int) -> String {
+        store.episodeInfo[store.infoKey(series, n)]?.title ?? store.episodeTitles[store.infoKey(series, n)] ?? "Episode \(n)"
+    }
+    private var numbers: [Int] {
+        let catalog = (store.catalogEpisodes[series.malID] ?? []).map(\.mal_id)
+        let all = Set(catalog + series.downloads.map(\.number) + [series.nextEpisode])
+        return all.filter { n in
+            (!localOnly || store.videoURL(episode(n)) != nil) &&
+            (query.isEmpty || title(n).localizedCaseInsensitiveContains(query) || String(n) == query)
+        }.sorted()
+    }
+    var body: some View {
+        ScrollViewReader { reader in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    preview
+                    if series.downloads.contains(where: { !$0.watched && store.videoURL($0) != nil }) {
+                    HStack {
+                        Label("IINA playback", systemImage: "play.rectangle").foregroundStyle(.secondary)
+                        Spacer()
+                        Button { selection = max(1, number - 1) } label: { Label("Previous", systemImage: "chevron.left") }.disabled(number <= 1)
+                        Button { selection = number + 1 } label: { Label("Next", systemImage: "chevron.right") }.disabled(!numbers.contains(number + 1))
+                        Button("Play available", systemImage: "play.rectangle.on.rectangle") { store.playAvailable(series) }
+                            .disabled(!series.downloads.contains { !$0.watched && store.videoURL($0) != nil })
+                    }.buttonStyle(GlowButtonStyle(compact: true)).font(.caption).padding(10).librarySurface(radius: 12)
+                    }
+                    episodePanel
+                    episodeGrid
+                    seriesPanel
+                    CommunityComments(series: series, episode: number)
+                    releasePanel
+                }.padding(.horizontal, 22).padding(.bottom, 24)
+            }
+            .onChange(of: store.releases.count) { _, count in
+                if count > 0 { showReleases = true; reader.scrollTo("releases", anchor: .top) }
+            }
+        }
+        .task(id: series.malID) {
+            guard !Store.isDesignDemo else { return }
+            await store.loadAnimeDetails(series)
+            await store.loadEpisodeTitles(series)
+            if series.bannerURL == nil, let id = Int(series.malID),
+               let item = try? await store.api.discovery(ids: [id]).first,
+               let banner = item.bannerImage,
+               let index = store.library.series.firstIndex(where: { $0.id == series.id }) {
+                store.library.series[index].bannerURL = banner
+                store.save()
+            }
+        }
+        .task(id: "\(series.malID)-\(number)") {
+            guard !Store.isDesignDemo else { return }
+            detailError = nil
+            do { _ = try await store.loadEpisodeInfo(series, number: number) }
+            catch { if !Task.isCancelled { detailError = error.localizedDescription } }
+        }
+        .sheet(isPresented: $editing) { SeriesEditor(existing: series) }
+        .confirmationDialog("Stop following \(series.title)?", isPresented: $deleting, titleVisibility: .visible) {
+            Button("Stop following", role: .destructive) {
+                store.library.series.removeAll { $0.id == series.id }
+                store.selected = store.library.series.first?.id; store.releases = []; store.save()
+            }
+        }
+    }
+    private var preview: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .bottomLeading) {
+                if let banner = series.bannerURL {
+                    RemoteArtwork(url: banner).frame(width: geo.size.width, height: geo.size.height).clipped()
+                } else {
+                    LocalPoster(series: series).frame(width: geo.size.width, height: geo.size.height)
+                        .clipped().blur(radius: 18)
+                }
+                LinearGradient(colors: [.black.opacity(0.08), .black.opacity(0.35), .black.opacity(0.88)],
+                               startPoint: .topTrailing, endPoint: .bottomLeading)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("SERIES COLLECTION").font(.system(size: 10, weight: .semibold)).tracking(1.8)
+                        .foregroundStyle(.white.opacity(0.72))
+                    Text(series.title).font(.system(size: 32, weight: .semibold)).tracking(-1)
+                        .lineLimit(2)
+                    Text("Episode \(number)  ·  \(title(number))")
+                        .font(.system(size: 14, weight: .medium)).foregroundStyle(.white.opacity(0.78))
+                }.padding(26)
+            }.foregroundStyle(.white).frame(width: geo.size.width, height: geo.size.height)
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }.frame(height: 260)
+    }
+    private var episodePanel: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("\(number). \(title(number))").font(.title2.bold())
+                Spacer()
+                Button("Link local file") { store.linkLocalEpisode(series: series, number: number) }
+                    .buttonStyle(GlowButtonStyle(compact: true))
+                if let record = series.downloads.first(where: { $0.number == number }) {
+                    if let progress = record.playback, !record.watched { Label("\(Int(progress.fraction * 100))% saved", systemImage: "clock").font(.caption).foregroundStyle(accent) }
+                    if record.watched { Label("Watched", systemImage: "checkmark.circle.fill").foregroundStyle(.green).font(.caption) }
+                    else { Button("Mark watched") { Task { await store.markWatched(record, series: series) } }.buttonStyle(GlowButtonStyle(compact: true)) }
+                }
+            }
+            if let aired = info?.aired { Label(String(aired.prefix(10)), systemImage: "calendar").font(.caption).foregroundStyle(.secondary) }
+            if let synopsis = info?.synopsis, !synopsis.isEmpty {
+                Text(synopsis).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+            } else if let detailError {
+                Text(detailError).font(.caption).foregroundStyle(.secondary)
+            } else {
+                Text("No description available for this episode.").font(.caption).foregroundStyle(.secondary)
+            }
+        }.padding(18).frame(maxWidth: .infinity, alignment: .leading).librarySurface(radius: 12)
+    }
+    private var episodeGrid: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Episodes").font(.title3.bold())
+                Text("\(numbers.count)").font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                TextField("Filter episodes", text: $query).textFieldStyle(.roundedBorder).frame(maxWidth: 200)
+                Toggle("Local only", isOn: $localOnly).toggleStyle(.switch).controlSize(.small)
+            }
+            if numbers.isEmpty { Text("No matching episodes.").foregroundStyle(.secondary) }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 265), spacing: 10)], spacing: 10) {
+                ForEach(numbers, id: \.self) { n in
+                    Button { selection = n } label: {
+                        HStack(alignment: .top, spacing: 10) {
+                            ZStack(alignment: .bottomLeading) {
+                                EpisodeThumbnail(series: series, video: store.videoURL(episode(n)), width: 110, height: 64)
+                                Text("EP \(n)").font(.system(size: 9, weight: .bold)).padding(4)
+                                    .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 4)).padding(3).foregroundStyle(.white)
+                            }
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(title(n)).font(.system(size: 12, weight: .semibold)).lineLimit(2)
+                                if let synopsis = store.episodeInfo[store.infoKey(series, n)]?.synopsis, !synopsis.isEmpty {
+                                    Text(synopsis).font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(3)
+                                } else {
+                                    Text(store.videoURL(episode(n)) != nil ? "Local video" : "Episode \(n)")
+                                        .font(.system(size: 10)).foregroundStyle(.secondary)
+                                }
+                            }.frame(maxWidth: .infinity, alignment: .leading)
+                        }.padding(8).frame(maxWidth: .infinity, minHeight: 82, alignment: .leading)
+                            .background(accent.opacity(number == n ? 0.18 : 0.025), in: RoundedRectangle(cornerRadius: 10))
+                            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(number == n ? accent : .white.opacity(0.08), lineWidth: 1))
+                    }.buttonStyle(.plain)
+                        .task(id: abs(n - number) <= 6) {
+                            if abs(n - number) <= 6 {
+                                _ = try? await store.loadEpisodeInfo(series, number: n)
+                            }
+                        }
+                }
+            }
+        }.padding(16).librarySurface(radius: 12)
+    }
+    private var seriesPanel: some View {
+        HStack(alignment: .top, spacing: 18) {
+            VStack(spacing: 8) {
+                LocalPoster(series: series).frame(width: 155, height: 220).clipped().clipShape(RoundedRectangle(cornerRadius: 9))
+                Button("Edit show") { editing = true }.buttonStyle(GlowButtonStyle(compact: true))
+                if let url = details?.trailer?.url.flatMap(URL.init(string:)), url.scheme == "https" {
+                    Link("Trailer", destination: url).font(.caption)
+                }
+            }
+            VStack(alignment: .leading, spacing: 10) {
+                Text(series.title).font(.title2.bold())
+                if let alternate = details?.title ?? details?.title_japanese { Text(alternate).italic().font(.callout).foregroundStyle(.secondary) }
+                if let genres = details?.genres {
+                    HStack { ForEach(genres, id: \.name) { genre in
+                        Text(genre.name).font(.caption.weight(.semibold)).padding(.horizontal, 9).padding(.vertical, 5)
+                            .background(accent.opacity(0.22), in: Capsule())
+                    } }
+                }
+                if let synopsis = details?.synopsis, !synopsis.isEmpty {
+                    Text(synopsis).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+                        .padding(12).frame(maxWidth: .infinity, alignment: .leading).background(.white.opacity(0.035), in: RoundedRectangle(cornerRadius: 9))
+                } else if details == nil {
+                    HStack {
+                        Text("Show information is unavailable or still loading.").font(.caption).foregroundStyle(.secondary)
+                        Button("Retry") { Task { await store.loadAnimeDetails(series) } }.font(.caption)
+                    }
+                }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 175), alignment: .leading)], alignment: .leading, spacing: 10) {
+                    fact("Format", details?.type)
+                    fact("Status", details?.status ?? series.airingLabel)
+                    fact("Episodes", details?.episodes.map(String.init) ?? series.totalEpisodes.map(String.init))
+                    fact("Duration", details?.duration)
+                    fact("Season", [details?.season?.capitalized, details?.year.map(String.init)].compactMap { $0 }.joined(separator: " "))
+                    fact("Studio", details?.studios?.map(\.name).joined(separator: ", "))
+                    fact("Rating", details?.score.map { String(format: "%.0f / 100", $0 * 10) })
+                    fact("Start date", displayDate(details?.aired?.from))
+                    fact("End date", displayDate(details?.aired?.to))
+                    fact("Classification", details?.rating)
+                }
+                HStack {
+                    Label(series.watchStatus == "completed" ? "Completed" : series.watchStatus == "onHold" ? "On hold" : "Watching", systemImage: "bookmark")
+                    Spacer()
+                    if let source = details?.source { Text(source).foregroundStyle(.secondary) }
+                    Button("Stop following") { deleting = true }
+                }.font(.caption).buttonStyle(GlowButtonStyle(compact: true))
+            }
+        }.padding(18).frame(maxWidth: .infinity, alignment: .leading).librarySurface(radius: 12)
+    }
+    private func displayDate(_ value: String?) -> String? {
+        guard let value else { return nil }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "yyyy-MM-dd"
+        guard let date = formatter.date(from: String(value.prefix(10))) else { return nil }
+        return date.formatted(date: .abbreviated, time: .omitted)
+    }
+    @ViewBuilder private func fact(_ label: String, _ value: String?) -> some View {
+        if let value, !value.isEmpty {
+            HStack(alignment: .top, spacing: 5) { Text(label).foregroundStyle(.secondary); Text(value).fontWeight(.semibold) }.font(.caption)
+        }
+    }
+    private var releasePanel: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            DisclosureGroup("Release radar and download settings", isExpanded: $showReleases) {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack {
+                        Button("Find episode \(series.nextEpisode)", systemImage: "magnifyingglass") { Task { await store.refresh() } }
+                            .disabled(store.busy || series.watchStatus == "completed")
+                        Toggle("Auto-download", isOn: Binding(get: { series.automatic }, set: { value in
+                            var updated = series; updated.automatic = value; store.update(updated)
+                        })).disabled(series.watchStatus == "completed" || series.watchStatus == "onHold")
+                    }.buttonStyle(GlowButtonStyle(compact: true)).toggleStyle(.switch)
+                    ForEach(store.releases) { release in
+                        HStack {
+                            VStack(alignment: .leading) { Text(release.title).font(.caption.weight(.semibold)); ReleaseMetrics(release: release) }
+                            Spacer()
+                            Button("Download") { Task { await store.download(release, series: series) } }.buttonStyle(GlowButtonStyle(compact: true)).disabled(store.busy)
+                        }.padding(10).librarySurface(radius: 10)
+                    }
+                    Button("Refresh transfer status") { Task { await store.refreshTorrents() } }.buttonStyle(GlowButtonStyle(compact: true))
+                }.padding(.top, 12)
+            }
+        }.padding(16).librarySurface(radius: 12).id("releases")
+    }
+}
