@@ -6,7 +6,7 @@ import AppKit
     @StateObject private var look = Appearance(defaults: Store.isDesignDemo ? UserDefaults(suiteName: "CairoDesignDemo")! : .standard)
     @StateObject private var mode = WindowMode()
     var body: some Scene {
-        WindowGroup("Cairo", id: "main") {
+        Window("Cairo", id: "main") {
             MainWindowRoot().onAppear { AppUpdates.shared.start() }.environmentObject(store).environmentObject(look).environmentObject(mode)
                 .preferredColorScheme(look.style.scheme).tint(look.style.accent)
                 .onOpenURL { url in Task { await store.callback(url) } }
@@ -17,7 +17,7 @@ import AppKit
             CommandGroup(replacing: .appSettings) { Button("Settings…") { mode.show(); store.settings = true }.keyboardShortcut(",") }
             CommandMenu("Cairo") {
                 Button("Show Cairo") { mode.show() }.keyboardShortcut("0")
-                Toggle("Experimental menu bar mode", isOn: Binding(get: { mode.experimental }, set: {
+                Toggle("Show menu bar icon", isOn: Binding(get: { mode.experimental }, set: {
                     mode.setExperimental($0, store: store, look: look)
                 }))
             }
@@ -38,10 +38,19 @@ enum KairoSection: String, CaseIterable {
     }
 }
 
+private struct PageRoute: Identifiable {
+    let id = UUID()
+    let section: KairoSection
+    var seriesID: UUID? = nil
+    var catalog: DiscoveryAnime? = nil
+}
+
 struct MainView: View {
     var menuBarContent = false
     @StateObject private var discovery = DiscoveryStore()
-    @State private var section: KairoSection = .discover
+    @State private var pages = [PageRoute(section: .discover)]
+    @State private var pageIndex = 0
+    private var section: KairoSection { pages[pageIndex].section }
     @Namespace private var sidebarPill
     @AppStorage("window.sidebarExpanded") private var sidebarVisible = true
     @AppStorage("window.recentLibrary") private var recentLibrary = true
@@ -62,6 +71,10 @@ struct MainView: View {
                 HStack(spacing: 12) {
                     Button { withAnimation(look.sidebarAnimationIfAllowed(reduced: reduceMotion)) { sidebarVisible.toggle() } } label: { Image(systemName: "sidebar.left") }
                         .buttonStyle(GlowButtonStyle(compact: true)).help("Show or hide sidebar")
+                    Button { moveHistory(-1) } label: { Image(systemName: "chevron.left") }
+                        .buttonStyle(GlowButtonStyle(compact: true)).disabled(pageIndex == 0).keyboardShortcut(.leftArrow, modifiers: .command).help("Back")
+                    Button { moveHistory(1) } label: { Image(systemName: "chevron.right") }
+                        .buttonStyle(GlowButtonStyle(compact: true)).disabled(pageIndex + 1 >= pages.count).keyboardShortcut(.rightArrow, modifiers: .command).help("Forward")
                     menuBarSwitch
                     Text(section == .detail ? "Library / Series" : section.rawValue)
                         .font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
@@ -81,24 +94,15 @@ struct MainView: View {
                         .menuStyle(.borderlessButton).fixedSize().help("More actions")
                 }.padding(.horizontal, 22).padding(.top, 14).padding(.bottom, 10)
                 ZStack {
-                    Group {
-                    switch section {
-                    case .discover:
-                        DiscoveryHome(discovery: discovery) { id in openSeries(id) }
-                    case .library:
-                        PosterLibrary { id in openSeries(id) }
-                    case .schedule:
-                        ScheduleBoard(discovery: discovery) { id in openSeries(id) }
-                    case .downloads:
-                        DownloadsView()
-                    case .detail:
-                        if let series = store.current { DetailView(series: series, openRelated: { id in openSeries(id) }).id(series.id) }
-                        else { PosterLibrary { id in openSeries(id) } }
+                    ForEach(Array(pages.enumerated()), id: \.element.id) { index, page in
+                        pageView(page, active: index == pageIndex)
+                            .offset(y: index == pageIndex ? 0 : 7)
+                            .animation(look.motionAllowed && !reduceMotion ? .spring(response: 0.34, dampingFraction: 0.88) : nil, value: pageIndex)
+                            .opacity(index == pageIndex ? 1 : 0)
+                            .allowsHitTesting(index == pageIndex)
+                            .accessibilityHidden(index != pageIndex)
                     }
-                    }.id(section)
-                        .transition(pageTransition)
-                }.animation(motionAnimation, value: section)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }.frame(maxWidth: .infinity, maxHeight: .infinity)
                 if store.busy || store.connectionIssue != nil {
                     HStack {
                         if store.busy { ProgressView().controlSize(.small) }
@@ -139,7 +143,6 @@ struct MainView: View {
             }
         }
         .sheet(isPresented: $setupOpen) { SetupGuide() }
-        .sheet(item: $store.playerItem) { NativePlayer(item: $0) }
         .sheet(isPresented: $cleanupOpen) { CleanupView() }
         .sheet(isPresented: $store.adding) { SeriesEditor() }
         .onAppear {
@@ -149,15 +152,15 @@ struct MainView: View {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
                     NSApp.windows.first(where: { $0.canBecomeMain && $0.frame.width > 500 })?.makeKeyAndOrderFront(nil)
                 }
-                section = .detail
+                if let id = store.selected { openSeries(id) }
                 if ProcessInfo.processInfo.arguments.contains("--demo-settings") { store.settings = true }
                 return
             }
             if store.library.series.isEmpty && !UserDefaults.standard.bool(forKey: "setup.completed") { setupOpen = true }
         }
         .onChange(of: mode.destination) { _, destination in
-            guard menuBarContent, let destination else { return }
-            if let section = destination.section { self.section = section }
+            guard let destination else { return }
+            if let section = destination.section { navigate(section) }
             if destination.settings { store.settings = true }
         }
         .onChange(of: store.releaseNavigation) { _, id in
@@ -184,7 +187,7 @@ struct MainView: View {
                 .padding(.top, 35).padding(.bottom, 20)
             ForEach([KairoSection.discover, .library, .schedule, .downloads], id: \.self) { item in
                 Button {
-                    withAnimation(look.sidebarAnimationIfAllowed(reduced: reduceMotion)) { section = item }
+                    navigate(item)
                 } label: {
                     RailIcon(icon: item.icon, selected: section == item || (section == .detail && item == .library))
                 }.buttonStyle(.plain).help(item.rawValue)
@@ -217,8 +220,54 @@ struct MainView: View {
             .accessibilityLabel("Menu bar mode")
             .accessibilityValue(mode.experimental ? "On" : "Off")
     }
-    private func openSeries(_ id: UUID) {
-        store.selected = id; store.releases = []; section = .detail
+    @ViewBuilder private func pageView(_ page: PageRoute, active: Bool) -> some View {
+        switch page.section {
+        case .discover:
+            DiscoveryHome(discovery: discovery, openSeries: openSeries, openCatalog: openCatalog)
+        case .library:
+            PosterLibrary { openSeries($0) }
+        case .schedule:
+            ScheduleBoard(discovery: discovery, openSeries: openSeries, openCatalog: openCatalog)
+        case .downloads:
+            DownloadsView()
+        case .detail:
+            if let item = page.catalog {
+                RelatedAnimePage(item: item, openSeries: openSeries, embedded: true, openCatalog: openCatalog)
+            } else if let series = store.library.series.first(where: { $0.id == page.seriesID }) {
+                DetailView(series: series, openRelated: openSeries, openCatalog: openCatalog, active: active)
+            } else {
+                PosterLibrary { openSeries($0) }
+            }
+        }
+    }
+    private func navigate(_ section: KairoSection, seriesID: UUID? = nil, catalog: DiscoveryAnime? = nil) {
+        let current = pages[pageIndex]
+        if current.section == section && current.seriesID == seriesID && current.catalog?.id == catalog?.id { return }
+        if pageIndex + 1 < pages.count { pages.removeSubrange((pageIndex + 1)..<pages.count) }
+        pages.append(PageRoute(section: section, seriesID: seriesID, catalog: catalog))
+        pageIndex = pages.count - 1
+        if let seriesID { store.selected = seriesID; store.releases = [] }
+    }
+    private func moveHistory(_ delta: Int) {
+        let next = pageIndex + delta
+        guard pages.indices.contains(next) else { return }
+        pageIndex = next
+        if let id = pages[next].seriesID { store.selected = id; store.releases = [] }
+    }
+    private func openSeries(_ id: UUID) { navigate(.detail, seriesID: id) }
+    private func openCatalog(_ item: DiscoveryAnime) {
+        if let id = store.followedID(item) { openSeries(id) }
+        else { navigate(.detail, catalog: item) }
+    }
+    private var continuing: [(series: Series, episode: Episode)] {
+        store.library.series.compactMap { series -> (series: Series, episode: Episode)? in
+            let episodes = series.downloads.filter {
+                guard !$0.watched, let progress = $0.playback else { return false }
+                return progress.position > 0 && progress.fraction < 0.95 && store.videoURL($0) != nil
+            }
+            guard let episode = episodes.max(by: { ($0.playback?.updated ?? .distantPast) < ($1.playback?.updated ?? .distantPast) }) else { return nil }
+            return (series, episode)
+        }.sorted { ($0.episode.playback?.updated ?? .distantPast) > ($1.episode.playback?.updated ?? .distantPast) }
     }
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -229,26 +278,27 @@ struct MainView: View {
             Text("BROWSE").font(CairoDesign.TypeStyle.section).tracking(1.3)
                 .foregroundStyle(.secondary).padding(.horizontal, 20).padding(.bottom, 10)
             ForEach([KairoSection.discover, .library, .schedule, .downloads], id: \.self) { item in
-                Button { withAnimation(look.sidebarAnimationIfAllowed(reduced: reduceMotion)) { section = item } } label: {
+                Button { navigate(item) } label: {
                     SidebarLabel(item: item, selected: section == item || (section == .detail && item == .library),
                                  count: item == .downloads ? store.torrents.count : 0, namespace: sidebarPill)
                 }.buttonStyle(.plain).padding(.horizontal, 10).padding(.bottom, 3)
             }
-            if recentLibrary && !store.library.series.isEmpty {
+            if recentLibrary && !continuing.isEmpty {
                 Rectangle().fill(look.style.foreground.opacity(0.08)).frame(height: 1).padding(.vertical, 18).padding(.horizontal, 18)
-                Text("RECENT LIBRARY").font(CairoDesign.TypeStyle.section).tracking(1.3).foregroundStyle(.secondary)
+                Text("CONTINUE WATCHING").font(CairoDesign.TypeStyle.section).tracking(1.3).foregroundStyle(.secondary)
                     .padding(.horizontal, 20).padding(.bottom, 10)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 7) {
-                        ForEach(store.library.series.sorted { $0.title < $1.title }.prefix(12)) { series in
-                            Button { openSeries(series.id) } label: {
+                        ForEach(continuing, id: \.series.id) { entry in
+                            Button {
+                                openSeries(entry.series.id)
+                                store.playPreferred(entry.episode, series: entry.series)
+                            } label: {
                                 HStack(spacing: 9) {
-                                    LocalPoster(series: series).frame(width: 29, height: 41).clipShape(RoundedRectangle(cornerRadius: 5))
+                                    LocalPoster(series: entry.series).frame(width: 29, height: 41).clipShape(RoundedRectangle(cornerRadius: 5))
                                     VStack(alignment: .leading, spacing: 3) {
-                                        TextGlowLabel(text: series.title, size: 12)
-                                            .lineLimit(2)
-                                        Text(series.watchStatus == "completed" ? "Completed" : "Ep \(series.nextEpisode) next")
-                                            .font(.system(size: 10)).foregroundStyle(.secondary)
+                                        Text(entry.series.title).font(.system(size: 12, weight: .medium)).lineLimit(2)
+                                        Text("Episode \(entry.episode.number)").font(.system(size: 10)).foregroundStyle(.secondary)
                                     }
                                     Spacer(minLength: 0)
                                 }.padding(.horizontal, 8).padding(.vertical, 4)

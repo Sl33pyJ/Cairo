@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Sl33pyJ/Cairo/releases"><img alt="Latest release" src="https://img.shields.io/badge/Release-0.3.8%20Preview-555555?style=flat-square"></a>
+  <a href="https://github.com/Sl33pyJ/Cairo/releases"><img alt="Latest release" src="https://img.shields.io/badge/Release-0.3.9%20Preview-555555?style=flat-square"></a>
   <img alt="macOS 14+" src="https://img.shields.io/badge/macOS-14%2B-555555?style=flat-square">
   <img alt="SwiftUI" src="https://img.shields.io/badge/SwiftUI-Native-555555?style=flat-square">
   <a href="https://ko-fi.com/sl33pyt0ast"><img alt="Support Sleepy Builds on Ko-fi" src="https://img.shields.io/badge/Ko--fi-Support%20Sleepy%20Builds-555555?style=flat-square"></a>
@@ -32,7 +32,7 @@
   <a href="Art/Cairo-preview.mp4">60 FPS showcase video</a> · <a href="Art/Series.png">Series page</a> · <a href="Art/Settings.png">Settings</a>
 </p>
 
-The showcase uses captured Cairo windows with fictional sample data and original artwork. The camera movement and fades are editorial effects. The video does not benchmark live app performance.
+The showcase uses current Cairo window captures with fictional sample data and original artwork. The 60 FPS video uses editorial camera movement and fades. It does not benchmark live app performance.
 
 ## The interface
 
@@ -53,25 +53,29 @@ The showcase uses captured Cairo windows with fictional sample data and original
 | --- | --- |
 | Discover | Search AniList, browse genres, trending and airing titles, and open full anime pages. |
 | Anime pages | View synopsis, format, status, studio, dates, ratings, genres, trailers, characters, related entries and recommendations when available. |
-| Episodes | Browse and filter episodes, read available descriptions, link local files, and play downloaded episodes from their cards. |
-| Playback | Play compatible MP4, M4V and MOV files in Cairo. Open other supported formats in IINA. Resume saved positions and mark watched explicitly. |
+| Episodes | Browse episodes in groups of 20 using cards, lists or compact grids. Filter episodes, read available descriptions, link local files and play downloads. |
+| Navigation | Open anime in the current window. Use the small back and forward buttons or Command–Left and Command–Right to return to your previous scroll position. |
+| Continue watching | Resume the most recently played local episode from the sidebar or Discover. |
+| Playback | Play compatible MP4, M4V and MOV files inline with native full-screen controls. Resume saved positions, use autoplay, optional auto-next and AniSkip opening/ending timestamps when available. Open other formats in external IINA. |
 | Library | Sort and filter your collection, review local episodes and organize files with a preview of proposed moves. |
 | Schedule | View known airing times in your local time zone alongside source timing. |
-| Community | Read linked AniList forum discussions or try The Anime Community widget. Cairo falls back to AniList if the widget fails. |
+| Community | Read linked AniList forum discussions, including matching episode threads when available. |
 | Transfers | Optionally connect qBittorrent’s Web UI. Configure automatic downloads per show for authorized media. |
 | Integrations | Optionally sync explicitly marked watched episodes to MyAnimeList. |
-| Window | Switch between the normal window and menu-bar mode. Right-click the menu-bar icon for navigation, settings and Quit. |
+| Window | The menu-bar icon is enabled by default. Click to show or hide the same window and retain your page. Right-click for navigation, settings and Quit. |
 | Updates | Check GitHub releases manually or on a schedule while Cairo is open. |
 
 Episode descriptions and other metadata depend on the upstream catalog. Cairo gradually fetches downloaded episode descriptions and caches successful results for 30 days. Completed folders are playable when they contain one unambiguous video.
+
+The sidebar shows locally saved Continue Watching entries. Back and forward retain pages and their scroll positions during the session. The inline player offers playback controls, full screen, optional auto-skip and auto-next, and a lights-off setting. Skip markers require a matching AniSkip entry. IINA opens externally for formats the native player does not support.
 
 ## Appearance & motion
 
 Cairo uses a monochrome Cinema theme by default. Choose from built-in and imported palettes, or customize background, text, accent and highlight colors.
 
-- **Glass materials** — Choose Glass cards or Single surface. Adjust the transparency slider from level 1 to 100, mapping to 0–28% transparency. System glass blur, fine grain and artwork backdrops have separate controls.
+- **Glass materials** — Choose Glass cards or Single surface independently of transparency. The 1–100 slider maps continuously to 0–50% transparency, with 100 as the maximum setting. System glass blur, fine grain and artwork backdrops have separate controls.
 - **Interaction feedback** — Curved edge lighting, restrained hover glow, visible selection highlights and thin illuminated sliders carry the theme through navigation and settings.
-- **Motion** — Configure page transitions, sidebar movement, hover feedback, scroll effects and ambient lighting. Set motion speed and an ambient refresh target, or enable battery saving.
+- **Motion** — Configure page transitions, sidebar movement, hover feedback, scroll effects and ambient lighting. Set motion speed and an ambient refresh target up to 120 Hz, or enable battery saving. Page transitions use a gentle spring and retain the current window.
 - **Accessibility** — Cairo respects macOS Reduce Motion and Reduce Transparency. Native scrolling and frame delivery follow macOS and the display. Native Liquid Glass is used where supported, with a material fallback.
 
 See the [Cairo design system](docs/DESIGN_SYSTEM.md) and [design review](docs/DesignReview.md) for implementation details.
@@ -121,7 +125,7 @@ Credentials use macOS Keychain by default. Settings → Connections offers optio
 
 ## Privacy
 
-Your library and playback positions are stored locally under `~/Library/Application Support/AniFlow`. Discovery and schedules use AniList. Metadata may use Jikan or AniList, and artwork is fetched from the metadata provider. Configured release checks contact Nyaa. Optional MAL sync and qBittorrent connections use your supplied credentials.
+Your library and playback positions are stored locally under `~/Library/Application Support/AniFlow`. Discovery and schedules use AniList. Metadata may use Jikan or AniList, and artwork is fetched from the metadata provider. Configured release checks contact Nyaa. Optional MAL sync and qBittorrent connections use your supplied credentials. Inline playback may request opening and ending timestamps from AniSkip using the series MAL ID and episode number.
 
 No personal library, credentials, downloaded media or local backups are included here. Review third-party service privacy policies before connecting them.
 

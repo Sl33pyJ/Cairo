@@ -38,7 +38,7 @@ struct AnimePageExtras: Decodable {
 
 extension API {
     func pageExtras(malID: Int) async throws -> AnimePageExtras {
-        let fields = "id idMal title { romaji english } coverImage { large } bannerImage genres status episodes averageScore description(asHtml:false) format season seasonYear duration nextAiringEpisode { episode airingAt }"
+        let fields = "id idMal title { romaji english } coverImage { extraLarge large } bannerImage genres status episodes averageScore description(asHtml:false) format season seasonYear duration nextAiringEpisode { episode airingAt }"
         let query = """
         query ($id:Int!) { Media(idMal:$id,type:ANIME) {
           id trailer { id site }
@@ -70,13 +70,15 @@ struct RelatedAnimePage: View {
     @Environment(\.dismiss) private var dismiss
     let item: DiscoveryAnime
     let openSeries: (UUID) -> Void
+    var embedded = false
+    var openCatalog: ((DiscoveryAnime) -> Void)? = nil
     @State private var previewID = UUID()
     private var series: Series {
         if let id = store.followedID(item), let existing = store.library.series.first(where: { $0.id == id }) { return existing }
         var result = Series(title: item.name, query: item.searchName)
         result.id = previewID
         result.malID = item.idMal.map(String.init) ?? ""
-        result.artworkURL = item.coverImage.large
+        result.artworkURL = item.coverImage.best
         result.bannerURL = item.bannerImage
         result.totalEpisodes = item.episodes
         return result
@@ -87,16 +89,16 @@ struct RelatedAnimePage: View {
                 Text("Anime details").font(.headline)
                 Spacer()
                 if let id = store.followedID(item) {
-                    Button("Open in library") { dismiss(); openSeries(id) }.buttonStyle(GlowButtonStyle())
+                    Button("Open in library") { if !embedded { dismiss() }; openSeries(id) }.buttonStyle(GlowButtonStyle())
                 } else {
                     Button("Add to library", systemImage: "plus") { store.followDiscovery(item) }
                         .buttonStyle(GlowButtonStyle(prominent: true)).disabled(item.idMal == nil)
                 }
-                Button("Done") { dismiss() }.buttonStyle(GlowButtonStyle())
+                if !embedded { Button("Done") { dismiss() }.buttonStyle(GlowButtonStyle()) }
             }.padding(16)
-            DetailView(series: series, catalog: item, openRelated: openSeries)
+            DetailView(series: series, catalog: item, openRelated: openSeries, openCatalog: openCatalog)
         }
-        .frame(minWidth: 760, idealWidth: 1000, minHeight: 550, idealHeight: 760)
+        .frame(minWidth: embedded ? 0 : 760, idealWidth: 1000, minHeight: embedded ? 0 : 550, idealHeight: 760)
         .background { LibraryBackdrop() }
     }
 }

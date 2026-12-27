@@ -1,12 +1,14 @@
 import SwiftUI
 import AppKit
+import QuartzCore
 
 // The ordinary window remains alive while hidden, preserving its navigation and sheets.
 @MainActor final class WindowMode: ObservableObject {
-    @Published private(set) var experimental = !Store.isDesignDemo && UserDefaults.standard.bool(forKey: "window.experimentalMenu")
+    @Published private(set) var experimental = !Store.isDesignDemo && (UserDefaults.standard.object(forKey: "window.showMenuIcon") as? Bool ?? true)
     private weak var window: NSWindow?
     private var statusItem: NSStatusItem?
-    private var popover: NSPopover?
+    private var normalFrame: NSRect?
+    private var animating = false
     var openMain: (() -> Void)?
     struct Destination: Equatable {
         let id = UUID()
@@ -18,38 +20,29 @@ import AppKit
     func register(_ window: NSWindow) {
         self.window = window
         if Store.isDesignDemo { window.center(); return }
-        if !experimental && !UserDefaults.standard.bool(forKey: "window.fitted") {
-            if let screen = window.screen ?? NSScreen.main {
-                window.setFrame(screen.visibleFrame, display: true)
-                UserDefaults.standard.set(true, forKey: "window.fitted")
-            }
-        }
-        if experimental {
-            DispatchQueue.main.async { [weak self] in self?.window?.orderOut(nil) }
+        if !UserDefaults.standard.bool(forKey: "window.fitted"), let screen = window.screen ?? NSScreen.main {
+            window.setFrame(screen.visibleFrame, display: true)
+            UserDefaults.standard.set(true, forKey: "window.fitted")
         }
     }
     func configure(store: Store, look: Appearance) {
-        currentStore = store; currentLook = look
-        if experimental { installStatus(store: store, look: look) }
+        currentStore = store
+        if experimental { installStatus() }
     }
     func setExperimental(_ enabled: Bool, store: Store, look: Appearance) {
         guard enabled != experimental else { return }
-        currentStore = store; currentLook = look
+        currentStore = store
         experimental = enabled
-        UserDefaults.standard.set(enabled, forKey: "window.experimentalMenu")
-        if enabled {
-            installStatus(store: store, look: look)
-            window?.orderOut(nil)
-        } else {
-            popover?.performClose(nil)
-            popover = nil
+        UserDefaults.standard.set(enabled, forKey: "window.showMenuIcon")
+        if enabled { installStatus() }
+        else {
             if let statusItem { NSStatusBar.system.removeStatusItem(statusItem) }
             statusItem = nil
-            NSApp.setActivationPolicy(.regular)
             show()
         }
     }
-    private func installStatus(store: Store, look: Appearance) {
+    private var currentStore: Store?
+    private func installStatus() {
         guard statusItem == nil else { return }
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = KairoGlyph.statusImage()
@@ -57,70 +50,79 @@ import AppKit
         item.button?.action = #selector(statusClicked)
         item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
         item.button?.toolTip = "Cairo"
-        let panel = NSPopover()
-        panel.behavior = .transient
-        panel.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        panel.contentSize = NSSize(width: 1050, height: 680)
-        panel.contentViewController = NSHostingController(rootView:
-            MainView(menuBarContent: true).environmentObject(store).environmentObject(look).environmentObject(self)
-                .preferredColorScheme(look.style.scheme).tint(look.style.accent)
-                .frame(width: 1050, height: 680)
-        )
-        statusItem = item; popover = panel
-        NSApp.setActivationPolicy(.accessory)
+        statusItem = item
     }
     @objc private func statusClicked() {
-        guard NSApp.currentEvent?.type == .rightMouseUp, let button = statusItem?.button else {
-            togglePopover(); return
+        if NSApp.currentEvent?.type == .rightMouseUp, let button = statusItem?.button {
+            let menu = NSMenu()
+            func add(_ title: String, action: Selector, value: String? = nil, symbol: String? = nil) {
+                let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+                item.target = self; item.representedObject = value
+                if let symbol { item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) }
+                menu.addItem(item)
+            }
+            add("Show Cairo", action: #selector(showFromMenu), symbol: "macwindow")
+            menu.addItem(.separator())
+            for section in [KairoSection.discover, .library, .schedule, .downloads] {
+                add(section.rawValue, action: #selector(navigateFromMenu(_:)), value: section.rawValue, symbol: section.icon)
+            }
+            menu.addItem(.separator())
+            add("Settings…", action: #selector(settingsFromMenu), symbol: "gearshape")
+            add("Quit Cairo", action: #selector(quitFromMenu), symbol: "xmark.circle")
+            menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.minY), in: button)
+            return
         }
-        let menu = NSMenu()
-        func add(_ title: String, action: Selector, value: String? = nil, symbol: String? = nil) {
-            let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
-            item.target = self; item.representedObject = value
-            if let symbol { item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) }
-            menu.addItem(item)
-        }
-        add("Open Cairo", action: #selector(openFromMenu), symbol: "macwindow")
-        menu.addItem(.separator())
-        for section in [KairoSection.discover, .library, .schedule, .downloads] {
-            add(section.rawValue, action: #selector(navigateFromMenu(_:)), value: section.rawValue, symbol: section.icon)
-        }
-        menu.addItem(.separator())
-        add("Settings…", action: #selector(settingsFromMenu), symbol: "gearshape")
-        add("Use normal window", action: #selector(restoreWindow), symbol: "rectangle.on.rectangle")
-        menu.addItem(.separator())
-        add("Quit Cairo", action: #selector(quitFromMenu), symbol: "xmark.circle")
-        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.minY), in: button)
+        guard !animating else { return }
+        if let window, window.isVisible {
+            hideWindow(window)
+        } else { show() }
     }
-    @objc private func openFromMenu() { if popover?.isShown != true { togglePopover() } }
+    private var animateWindow: Bool {
+        !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion && (currentStore != nil)
+    }
+    private func hideWindow(_ window: NSWindow) {
+        guard animateWindow, !window.styleMask.contains(.fullScreen) else { window.orderOut(nil); return }
+        animating = true
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.16
+            window.animator().alphaValue = 0
+        } completionHandler: {
+            Task { @MainActor in
+                window.orderOut(nil); window.alphaValue = 1; self.animating = false
+            }
+        }
+    }
+    @objc private func showFromMenu() { show() }
     @objc private func navigateFromMenu(_ sender: NSMenuItem) {
         guard let value = sender.representedObject as? String, let section = KairoSection(rawValue: value) else { return }
-        openFromMenu()
-        destination = Destination(section: section, settings: false)
+        destination = Destination(section: section, settings: false); show()
     }
     @objc private func settingsFromMenu() {
-        openFromMenu()
-        destination = Destination(section: nil, settings: true)
+        destination = Destination(section: nil, settings: true); show()
     }
     @objc private func quitFromMenu() { NSApp.terminate(nil) }
-    private var currentStore: Store?
-    private var currentLook: Appearance?
-    @objc private func restoreWindow() {
-        if let store = currentStore, let look = currentLook { setExperimental(false, store: store, look: look) }
-    }
-    @objc private func togglePopover() {
-        guard let popover, let button = statusItem?.button else { return }
-        if popover.isShown { popover.performClose(nil) }
-        else { NSApp.activate(ignoringOtherApps: true); popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY) }
-    }
     func show() {
-        if experimental {
-            if popover?.isShown != true { togglePopover() }
-        } else {
-            NSApp.activate(ignoringOtherApps: true)
-            if let window, window.isVisible { window.makeKeyAndOrderFront(nil) }
-            else if let window, !window.isMiniaturized { window.makeKeyAndOrderFront(nil) }
-            else { openMain?() }
+        NSApp.activate(ignoringOtherApps: true)
+        guard let window else { openMain?(); return }
+        guard !animating else { return }
+        if window.isVisible || !animateWindow || window.styleMask.contains(.fullScreen) {
+            window.makeKeyAndOrderFront(nil); return
+        }
+        let target = window.frame
+        normalFrame = target
+        var start = target
+        start.origin.y += target.height * 0.10
+        window.setFrame(start, display: false)
+        window.alphaValue = 0
+        window.makeKeyAndOrderFront(nil)
+        animating = true
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.30
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            window.animator().setFrame(target, display: true)
+            window.animator().alphaValue = 1
+        } completionHandler: {
+            Task { @MainActor in self.animating = false }
         }
     }
 }

@@ -167,7 +167,7 @@ struct AppearancePanel: View {
                     HStack {
                         Text("Transparency")
                         Spacer()
-                        Text("\(Int((look.transparency * 100).rounded()))%")
+                        Text("\(Int(look.transparencyPosition.rounded()))%")
                             .monospacedDigit().foregroundStyle(look.style.muted)
                     }.font(.system(size: 12))
                     CairoSlider(value: transparencyPosition, range: 1...100, label: "Transparency level", step: 1)
@@ -179,7 +179,7 @@ struct AppearancePanel: View {
                 Toggle("Series artwork backdrop", isOn: $look.artworkBackdrop)
                 EmberSlider(value: $look.artworkStrength, range: 0...1, label: "Artwork visibility").disabled(!look.artworkBackdrop || reduceTransparency)
                 Toggle("Fine grain", isOn: $look.grain)
-                Text(reduceTransparency ? "Reduce Transparency is enabled in macOS." : "The slider ranges from level 1 to 100. Maximum transparency is 28% to keep the interface readable.")
+                Text(reduceTransparency ? "Reduce Transparency is enabled in macOS." : "100% is the maximum setting and uses 50% transparency to keep the interface readable.")
                     .font(.caption).foregroundStyle(look.style.muted)
             }
             PreferenceCard("Lighting", icon: "sun.max") {

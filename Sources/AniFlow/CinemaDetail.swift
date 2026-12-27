@@ -26,12 +26,25 @@ private struct EpisodePreview: View {
     }
 }
 
+private enum EpisodeLayout: String, CaseIterable {
+    case cards, list, compact
+    var icon: String {
+        switch self {
+        case .cards: "square.grid.2x2"
+        case .list: "list.bullet"
+        case .compact: "square.grid.3x3"
+        }
+    }
+}
+
 struct DetailView: View {
     @EnvironmentObject var store: Store
     @EnvironmentObject var look: Appearance
     let series: Series
     var catalog: DiscoveryAnime? = nil
     var openRelated: ((UUID) -> Void)? = nil
+    var openCatalog: ((DiscoveryAnime) -> Void)? = nil
+    var active = true
     @State private var extras: AnimePageExtras?
     @State private var extrasIssue: String?
     @State private var extrasRetry = UUID()
@@ -43,6 +56,10 @@ struct DetailView: View {
     @State private var editing = false
     @State private var deleting = false
     @State private var detailError: String?
+    @State private var episodePage = 0
+    @State private var episodeLayout: EpisodeLayout = .cards
+    @AppStorage("player.lightsOff") private var lightsOff = false
+    private var contentBrightness: Double { lightsOff && store.playerItem?.seriesID == series.id ? 0.22 : 1 }
     private var accent: Color { look.style.accent }
     private var number: Int {
         selection ?? series.downloads.filter { !$0.watched }.sorted { $0.number < $1.number }.first?.number ??
@@ -71,15 +88,29 @@ struct DetailView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     preview
-                    seriesPanel
-                    extrasPanel
-                    if !series.malID.isEmpty || !series.downloads.isEmpty {
-                        episodePanel
-                        episodeGrid
+                    if active, let item = store.playerItem, item.seriesID == series.id {
+                        NativePlayer(item: item).id(item.id).id("inline-player")
                     }
-                    CommunityComments(series: series, episode: number)
+                    seriesPanel.opacity(contentBrightness)
+                    extrasPanel.opacity(contentBrightness)
+                    if !series.malID.isEmpty || !series.downloads.isEmpty {
+                        episodePanel.opacity(contentBrightness)
+                        episodeGrid.opacity(contentBrightness)
+                    }
+                    CommunityComments(series: series, episode: number).opacity(contentBrightness)
                     if catalog == nil { releasePanel }
                 }.padding(.horizontal, 22).padding(.bottom, 24)
+            }
+            .onAppear {
+                if active, let item = store.playerItem, item.seriesID == series.id {
+                    selection = item.episode.number
+                    DispatchQueue.main.async { reader.scrollTo("inline-player", anchor: .top) }
+                }
+            }
+            .onChange(of: store.playerItem?.id) { _, id in
+                if active, id != nil, store.playerItem?.seriesID == series.id {
+                    withAnimation(look.pageAnimation) { reader.scrollTo("inline-player", anchor: .top) }
+                }
             }
             .onChange(of: store.releases.count) { _, count in
                 if count > 0 { showReleases = true; reader.scrollTo("releases", anchor: .top) }
@@ -201,18 +232,66 @@ struct DetailView: View {
             }
         }.padding(18).frame(maxWidth: .infinity, alignment: .leading).librarySurface(radius: 12)
     }
+    private var pageCount: Int { max(1, (numbers.count + 19) / 20) }
+    private var visibleNumbers: [Int] {
+        let start = min(episodePage, pageCount - 1) * 20
+        return Array(numbers.dropFirst(start).prefix(20))
+    }
     private var episodeGrid: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("Episodes").font(.title3.bold())
                 Text("\(numbers.count)").font(.caption).foregroundStyle(.secondary)
                 Spacer()
-                TextField("Filter episodes", text: $query).textFieldStyle(.roundedBorder).frame(maxWidth: 200)
+                Picker("Episode range", selection: $episodePage) {
+                    ForEach(0..<(numbers.isEmpty ? 0 : pageCount), id: \.self) { page in
+                        let start = page * 20
+                        Text("\(numbers[start])–\(numbers[min(start + 19, numbers.count - 1)])")
+                            .tag(page)
+                    }
+                }.labelsHidden().frame(width: 105).disabled(numbers.isEmpty)
+                TextField("Filter episodes", text: $query).textFieldStyle(.roundedBorder).frame(maxWidth: 160)
                 Toggle("Local only", isOn: $localOnly).toggleStyle(.switch).controlSize(.small)
+                Picker("Episode layout", selection: $episodeLayout) {
+                    ForEach(EpisodeLayout.allCases, id: \.self) { layout in
+                        Image(systemName: layout.icon).tag(layout)
+                    }
+                }.pickerStyle(.segmented).labelsHidden().frame(width: 100)
             }
             if numbers.isEmpty { Text("No matching episodes.").foregroundStyle(.secondary) }
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 265), spacing: 10)], spacing: 10) {
-                ForEach(numbers, id: \.self) { n in
+            else if episodeLayout == .cards {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 265), spacing: 10)], spacing: 10) {
+                    ForEach(visibleNumbers, id: \.self) { episodeCard($0) }
+                }
+            } else if episodeLayout == .list {
+                VStack(spacing: 5) {
+                    ForEach(visibleNumbers, id: \.self) { n in
+                        Button { selection = n } label: {
+                            HStack {
+                                Text("EP \(n)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                                Text(title(n)).font(.callout.weight(.medium))
+                                Spacer()
+                                if store.videoURL(episode(n)) != nil { Image(systemName: "play.circle") }
+                            }.padding(9).background(accent.opacity(number == n ? 0.18 : 0.035), in: RoundedRectangle(cornerRadius: 8))
+                        }.buttonStyle(.plain)
+                    }
+                }
+            } else {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 55), spacing: 6)], spacing: 6) {
+                    ForEach(visibleNumbers, id: \.self) { n in
+                        Button { selection = n } label: {
+                            Text("\(n)").font(.callout.monospacedDigit()).frame(maxWidth: .infinity).padding(8)
+                                .background(accent.opacity(number == n ? 0.25 : 0.04), in: RoundedRectangle(cornerRadius: 8))
+                        }.buttonStyle(.plain).help(title(n))
+                    }
+                }
+            }
+        }.padding(16).librarySurface(radius: 12)
+            .onChange(of: query) { _, _ in episodePage = 0 }
+            .onChange(of: localOnly) { _, _ in episodePage = 0 }
+            .onChange(of: pageCount) { _, count in episodePage = min(episodePage, count - 1) }
+    }
+    private func episodeCard(_ n: Int) -> some View {
                     VStack(spacing: 0) {
                         Button { selection = n } label: {
                             HStack(alignment: .top, spacing: 10) {
@@ -257,9 +336,6 @@ struct DetailView: View {
                                 Button("Link local file") { store.linkLocalEpisode(series: series, number: n) }
                             }
                         }
-                }
-            }
-        }.padding(16).librarySurface(radius: 12)
     }
     private var seriesPanel: some View {
         HStack(alignment: .top, spacing: 18) {
@@ -351,9 +427,9 @@ struct DetailView: View {
             ScrollView(.horizontal) {
                 HStack(alignment: .top, spacing: 12) {
                     ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-                        Button { related = item } label: {
+                        Button { if let openCatalog { openCatalog(item) } else { related = item } } label: {
                             VStack(alignment: .leading, spacing: 6) {
-                                RemoteArtwork(url: item.coverImage.large).frame(width: 112, height: 158)
+                                RemoteArtwork(url: item.coverImage.best).frame(width: 112, height: 158)
                                     .clipShape(RoundedRectangle(cornerRadius: 10))
                                 Text(item.name).font(.caption.weight(.semibold)).lineLimit(2)
                             }.frame(width: 112, alignment: .leading)

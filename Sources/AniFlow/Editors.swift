@@ -286,16 +286,16 @@ struct SettingsView: View {
                             }
                             SettingsGroup("Sidebar") {
                                 Toggle("Show sidebar labels", isOn: $sidebarExpanded)
-                                Toggle("Show recent library", isOn: $recentLibrary)
+                                Toggle("Show Continue Watching", isOn: $recentLibrary)
                             }
                     SettingsGroup("Window behavior") {
-                        Toggle("Experimental menu bar mode", isOn: Binding(get: { mode.experimental }, set: { enabled in
+                        Toggle("Show menu bar icon", isOn: Binding(get: { mode.experimental }, set: { enabled in
                             dismiss()
                             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
                                 mode.setExperimental(enabled, store: store, look: look)
                             }
                         }))
-                        Text("Hide the Dock icon and open the full interface from the menu bar. Click outside to close it. You can return to a normal window here or from the Cairo menu.")
+                        Text("Click the menu bar icon to show or hide your window. Your current page stays open.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                         case .activity:

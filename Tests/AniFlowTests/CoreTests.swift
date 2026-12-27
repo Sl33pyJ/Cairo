@@ -38,9 +38,9 @@ final class CoreTests: XCTestCase {
             look.transparencyPosition = 1
             XCTAssertEqual(look.transparency, 0, accuracy: 0.0001)
             look.transparencyPosition = 100
-            XCTAssertEqual(look.transparency, 0.28, accuracy: 0.0001)
+            XCTAssertEqual(look.transparency, 0.50, accuracy: 0.0001)
             look.transparency = 1
-            XCTAssertEqual(look.transparency, 0.28, accuracy: 0.0001)
+            XCTAssertEqual(look.transparency, 0.50, accuracy: 0.0001)
         }
     }
     func testReleaseVersionComparison() throws {

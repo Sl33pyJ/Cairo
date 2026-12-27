@@ -100,7 +100,7 @@ struct PosterLibrary: View {
                     var changed = false
                     for item in items {
                         if let i = store.library.series.firstIndex(where: { $0.malID == item.idMal.map(String.init) }),
-                           let url = item.coverImage.large {
+                           let url = item.coverImage.best {
                             store.library.series[i].artworkURL = url; changed = true
                         }
                     }
@@ -147,7 +147,7 @@ extension API {
             }
             let data: Payload?
         }
-        let fields = "id idMal title { romaji english } coverImage { large } bannerImage genres status episodes averageScore description(asHtml: false) format season seasonYear duration nextAiringEpisode { episode airingAt }"
+        let fields = "id idMal title { romaji english } coverImage { extraLarge large } bannerImage genres status episodes averageScore description(asHtml: false) format season seasonYear duration nextAiringEpisode { episode airingAt }"
         var results: [ScheduledAnime] = []
         for page in 1...4 {
             let query = "{ Page(page: \(page), perPage: 50) { pageInfo { hasNextPage } airingSchedules(airingAt_greater: \(start - 1), airingAt_lesser: \(end), sort: TIME) { episode airingAt media { \(fields) } } } }"
@@ -185,6 +185,7 @@ struct ScheduleBoard: View {
     @EnvironmentObject var look: Appearance
     @ObservedObject var discovery: DiscoveryStore
     let openSeries: (UUID) -> Void
+    var openCatalog: ((DiscoveryAnime) -> Void)? = nil
     @State private var dayOffset = 0
     @State private var allAnime = false
     @State private var filterDay = false
@@ -245,9 +246,9 @@ struct ScheduleBoard: View {
                 if allAnime {
                     ForEach(entries) { entry in
                         Button {
-                            if let id = store.followedID(entry.media) { openSeries(id) } else { preview = entry.media }
+                            if let id = store.followedID(entry.media) { openSeries(id) } else if let openCatalog { openCatalog(entry.media) } else { preview = entry.media }
                         } label: {
-                            airingRow(title: entry.media.name, artwork: entry.media.coverImage.large,
+                            airingRow(title: entry.media.name, artwork: entry.media.coverImage.best,
                                       episode: entry.episode, time: entry.airingAt, note: nil)
                         }.buttonStyle(.plain)
                     }

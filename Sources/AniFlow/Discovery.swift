@@ -3,7 +3,7 @@ import AppKit
 
 struct DiscoveryAnime: Decodable, Identifiable {
     struct Titles: Decodable { let romaji: String?; let english: String? }
-    struct Cover: Decodable { let large: String? }
+    struct Cover: Decodable { let large: String?; let extraLarge: String?; var best: String? { extraLarge ?? large } }
     struct Airing: Decodable { let episode: Int; let airingAt: Int }
     let id: Int
     let idMal: Int?
@@ -42,7 +42,7 @@ extension API {
         try await discoveryPage(search: search, genre: genre, sort: sort, airing: airing, ids: ids, genres: genres, format: format).media
     }
     func discoveryPage(search: String = "", genre: String = "", sort: String = "TRENDING_DESC", airing: Bool = false, ids: [Int]? = nil, genres: [String] = [], format: String = "", page: Int = 1) async throws -> DiscoveryPage {
-        let fields = "id idMal title { romaji english } coverImage { large } bannerImage genres status episodes averageScore description(asHtml: false) format season seasonYear duration nextAiringEpisode { episode airingAt }"
+        let fields = "id idMal title { romaji english } coverImage { extraLarge large } bannerImage genres status episodes averageScore description(asHtml: false) format season seasonYear duration nextAiringEpisode { episode airingAt }"
         var args = ["type: ANIME", "isAdult: false", "sort: \(sort)"]
         var variables: [String: Any] = [:]
         var declarations: [String] = []
@@ -176,7 +176,7 @@ extension Store {
         guard let mal = item.idMal, followedID(item) == nil else { return }
         var series = Series(title: item.name, query: item.searchName)
         series.malID = String(mal); series.watchStatus = "watching"; series.automatic = false
-        series.totalEpisodes = item.episodes; series.artworkURL = item.coverImage.large; series.bannerURL = item.bannerImage
+        series.totalEpisodes = item.episodes; series.artworkURL = item.coverImage.best; series.bannerURL = item.bannerImage
         series.airingStatus = item.status == "RELEASING" ? "airing" : item.status == "FINISHED" ? "finished" : "upcoming"
         library.series.append(series); save()
         message = "\(item.name) added to your watching list."
@@ -252,6 +252,7 @@ struct DiscoveryHome: View {
     @EnvironmentObject var look: Appearance
     @ObservedObject var discovery: DiscoveryStore
     let openSeries: (UUID) -> Void
+    var openCatalog: ((DiscoveryAnime) -> Void)? = nil
     @State private var search = ""
     @State private var genres: Set<String> = []
     @State private var format = ""
@@ -288,6 +289,9 @@ struct DiscoveryHome: View {
         .sheet(item: $preview) { item in
             ExploreTitleView(item: item, openSeries: { id in preview = nil; openSeries(id) })
         }
+    }
+    private func showCatalog(_ item: DiscoveryAnime) {
+        if let openCatalog { openCatalog(item) } else { preview = item }
     }
     private var scrollContent: some View {
         ScrollView {
@@ -363,7 +367,7 @@ struct DiscoveryHome: View {
                             sectionHeading("Coming up in your library", subtitle: "NEXT AIRINGS")
                             ForEach(discovery.schedule.prefix(3)) { item in
                                 if let next = item.nextAiringEpisode {
-                                    Button { preview = item } label: {
+                                    Button { showCatalog(item) } label: {
                                         HStack {
                                             Image(systemName: "calendar").foregroundStyle(look.style.accent)
                                             Text(item.name).font(.system(size: 13, weight: .semibold))
@@ -409,7 +413,7 @@ struct DiscoveryHome: View {
     private func hero(_ item: DiscoveryAnime) -> some View {
         GeometryReader { geo in
             ZStack(alignment: .bottomLeading) {
-                RemoteArtwork(url: item.bannerImage ?? item.coverImage.large)
+                RemoteArtwork(url: item.bannerImage ?? item.coverImage.best)
                     .frame(width: geo.size.width, height: geo.size.height).clipped()
                 LinearGradient(colors: [.black.opacity(0.18), .black.opacity(0.80)], startPoint: .top, endPoint: .bottom)
                 LinearGradient(colors: [.black.opacity(0.58), .clear], startPoint: .leading, endPoint: .trailing)
@@ -418,7 +422,7 @@ struct DiscoveryHome: View {
                     Text(item.name).font(.system(size: 32, weight: .semibold)).tracking(-0.9).foregroundStyle(.white).lineLimit(2)
                     Text((item.genres ?? []).prefix(4).joined(separator: "  ·  ")).font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.8))
                     HStack(spacing: 9) {
-                        Button { preview = item } label: { Label("View details", systemImage: "info.circle") }
+                        Button { showCatalog(item) } label: { Label("View details", systemImage: "info.circle") }
                             .buttonStyle(GlowButtonStyle(prominent: true))
                         Button { if let id = store.followedID(item) { openSeries(id) } else { store.followDiscovery(item) } } label: {
                             Label(store.followedID(item) == nil ? "Add to library" : "In library", systemImage: store.followedID(item) == nil ? "plus" : "checkmark")
@@ -437,10 +441,10 @@ struct DiscoveryHome: View {
         }
     }
     private func card(_ item: DiscoveryAnime, width: CGFloat = 154) -> some View {
-        PosterCard(title: item.name, artwork: item.coverImage.large,
+        PosterCard(title: item.name, artwork: item.coverImage.best,
                    subtitle: [item.averageScore.map { "★ \($0)%" }, item.formatLabel].compactMap { $0 }.joined(separator: "  ·  "),
                    width: width, badge: item.status == "RELEASING" ? "Airing" : nil,
-                   followed: store.followedID(item) != nil, onOpen: { preview = item },
+                   followed: store.followedID(item) != nil, onOpen: { showCatalog(item) },
                    onFollow: item.idMal == nil ? nil : {
                        if let id = store.followedID(item) { openSeries(id) } else { store.followDiscovery(item) }
                    })
@@ -477,9 +481,8 @@ struct DiscoveryHome: View {
                     ForEach(continueItems) { item in
                         VStack(alignment: .leading, spacing: 7) {
                             Button {
-                                if let url = store.videoURL(item.episode), ["mp4", "m4v", "mov"].contains(url.pathExtension.lowercased()) {
-                                    store.playInApp(item.episode, series: item.series)
-                                } else { store.play(item.episode) }
+                                openSeries(item.series.id)
+                                store.playPreferred(item.episode, series: item.series)
                             } label: {
                                 ZStack {
                                     EpisodeThumbnail(series: item.series, video: store.videoURL(item.episode), width: 230, height: 130)

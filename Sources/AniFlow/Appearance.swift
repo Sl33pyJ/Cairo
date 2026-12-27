@@ -42,7 +42,7 @@ extension Color {
     init(hex: Int) { self.init(red: Double((hex >> 16) & 255) / 255, green: Double((hex >> 8) & 255) / 255, blue: Double(hex & 255) / 255) }
 }
 @MainActor final class Appearance: ObservableObject {
-    static let maximumTransparency = 0.28
+    static let maximumTransparency = 0.50
     @Published var theme: LibraryTheme {
         willSet { saveMaterialProfile() }
         didSet {
@@ -105,7 +105,7 @@ extension Color {
             clearWindow = false
         }
     }
-    // The control spans 1–100 while the material spans 0–28% transparency.
+    // The control spans 1–100 while the material spans 0–50% transparency.
     var transparencyPosition: Double {
         get { 1 + 99 * transparency / Self.maximumTransparency }
         set { transparency = (min(100, max(1, newValue)) - 1) / 99 * Self.maximumTransparency }
