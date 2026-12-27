@@ -36,6 +36,22 @@ class QtTests(unittest.TestCase):
             self.assertEqual(window.index, 2)
             window.close()
 
+    def test_worker_callbacks_on_gui_thread(self):
+        from PySide6.QtCore import QEventLoop, QTimer, QThread
+        with patch.object(CairoWindow, "discover", lambda self: None):
+            window = CairoWindow()
+        loop = QEventLoop()
+        results = []
+        def finish(value):
+            results.append((value, QThread.currentThread() == self.app.thread()))
+            loop.quit()
+        window.work(lambda: 42, finish, lambda message: loop.quit())
+        QTimer.singleShot(5000, loop.quit)
+        loop.exec()
+        self.assertEqual(results, [(42, True)])
+        window.pool.waitForDone()
+        window.close()
+
 
 if __name__ == "__main__":
     unittest.main()
