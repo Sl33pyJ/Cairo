@@ -53,6 +53,7 @@ struct SeriesAtmosphere: View {
                 }
             }.frame(width: geo.size.width, height: geo.size.height).clipped()
         }
+        .opacity(look.opacity)
         .ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
         .task(id: (url ?? "") + look.artworkQuality) {
             image = nil
@@ -71,14 +72,17 @@ struct SettingsGlass: View {
     @Environment(\.accessibilityReduceTransparency) private var solid
     var body: some View {
         ZStack {
-            if look.glass && !solid {
+            if !solid {
+                if look.glass && look.cardSurfaces {
+                    Rectangle().fill(.ultraThinMaterial).opacity(look.opacity * 0.25)
+                }
                 if look.artworkBackdrop, let artwork {
                     GeometryReader { geo in
                         Image(nsImage: artwork).resizable().scaledToFill()
                             .frame(width: geo.size.width, height: geo.size.height).clipped()
-                    }.opacity(look.artworkStrength)
+                    }.opacity(look.artworkStrength * look.opacity)
                 }
-                look.style.base.opacity(look.panelTint)
+                look.style.base.opacity(look.opacity)
             } else {
                 look.style.base
             }

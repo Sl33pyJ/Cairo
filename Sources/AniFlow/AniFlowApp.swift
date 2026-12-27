@@ -124,7 +124,7 @@ struct MainView: View {
             if store.settings {
                 GeometryReader { geo in
                     ZStack {
-                        Color.black.opacity(0.20).ignoresSafeArea()
+                        Color.black.opacity(0.20 * look.opacity).ignoresSafeArea()
                             .onTapGesture { store.settings = false }
                         SettingsView(onClose: { store.settings = false }, artworkURL: section == .detail ? (store.current?.bannerURL ?? store.current?.artworkURL) : nil)
                             .frame(width: min(820, geo.size.width - 32), height: min(680, geo.size.height - 32))

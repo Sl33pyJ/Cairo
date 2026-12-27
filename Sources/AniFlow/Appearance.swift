@@ -83,16 +83,27 @@ extension Color {
         loadMaterialProfile()
     }
     private func saveMaterialProfile() {
-        defaults.set(["window": opacity, "settings": panelTint, "clear": clearWindow ? 1.0 : 0.0],
+        defaults.set(["window": opacity, "settings": panelTint, "clear": clearWindow ? 1.0 : 0.0,
+                      "blur": glass ? 1.0 : 0.0, "cards": cardSurfaces ? 1.0 : 0.0],
                      forKey: "appearance.materialProfile." + selectedName)
     }
     private func loadMaterialProfile() {
         let profile = defaults.dictionary(forKey: "appearance.materialProfile." + selectedName) as? [String: Double]
         opacity = profile?["window"] ?? 0.86
         panelTint = profile?["settings"] ?? 0.42
-        clearWindow = (profile?["clear"] ?? 0) > 0.5
+        glass = (profile?["blur"] ?? 1) > 0.5
+        cardSurfaces = (profile?["cards"] ?? 1) > 0.5
+        if (profile?["clear"] ?? 0) > 0.5 { opacity = 0 }
+        clearWindow = false
     }
     @Published var opacity: Double { didSet { defaults.set(opacity, forKey: "appearance.opacity") } }
+    var transparency: Double {
+        get { 1 - opacity }
+        set {
+            opacity = 1 - min(1, max(0, newValue))
+            clearWindow = false
+        }
+    }
     @Published var glass: Bool { didSet { defaults.set(glass, forKey: "appearance.glass") } }
     @Published var clearWindow: Bool { didSet { defaults.set(clearWindow, forKey: "appearance.clearWindow") } }
     @Published var bloom: Bool { didSet { defaults.set(bloom, forKey: "appearance.bloom") } }
@@ -178,6 +189,13 @@ extension Color {
         animateSidebar = defaults.object(forKey: "motion.sidebar") as? Bool ?? true
         animateControls = defaults.object(forKey: "motion.controls") as? Bool ?? true
         ambient = defaults.object(forKey: "motion.ambient") as? Bool ?? true
+        // Migrate the former binary clear mode to the continuous opacity value.
+        if clearWindow {
+            opacity = 0
+            clearWindow = false
+            defaults.set(0.0, forKey: "appearance.opacity")
+            defaults.set(false, forKey: "appearance.clearWindow")
+        }
         let center = NotificationCenter.default
         observers.append(center.addObserver(forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled }
@@ -191,7 +209,7 @@ extension Color {
     }
 }
 struct WindowBackdrop: NSViewRepresentable {
-    var clear = false
+    var strength: Double
     final class Effect: NSVisualEffectView {
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
@@ -204,11 +222,11 @@ struct WindowBackdrop: NSViewRepresentable {
     func makeNSView(context: Context) -> NSVisualEffectView {
         let view = Effect()
         view.blendingMode = .behindWindow; view.material = .underWindowBackground; view.state = .active
-        view.alphaValue = clear ? 0 : 1
+        view.alphaValue = min(1, max(0, strength))
         return view
     }
     func updateNSView(_ view: NSVisualEffectView, context: Context) {
-        view.alphaValue = clear ? 0 : 1
+        view.alphaValue = min(1, max(0, strength))
         DispatchQueue.main.async {
             guard let window = view.window else { return }
             window.isOpaque = false; window.backgroundColor = .clear; window.titlebarAppearsTransparent = true
@@ -232,18 +250,19 @@ struct LibraryBackdrop: View {
     var body: some View {
         GeometryReader { geo in
             ZStack {
-                if look.glass && !solid { WindowBackdrop(clear: look.clearWindow) }
-                look.style.base.opacity(solid || !look.glass ? 1 : look.clearWindow ? 0 : look.opacity)
-                if !look.clearWindow || solid || !look.glass {
+                if !solid { WindowBackdrop(strength: look.glass ? look.opacity * 0.35 : 0) }
+                look.style.base.opacity(solid ? 1 : look.opacity)
+                Group {
                 Ellipse().fill(look.style.accent.opacity(look.style.isLight ? 0.10 : 0.13)).frame(width: geo.size.width * 0.70, height: geo.size.height * 0.65).blur(radius: 100).offset(x: geo.size.width * 0.25, y: -geo.size.height * 0.40)
                 Ellipse().fill(look.style.highlight.opacity(0.035)).frame(width: 500, height: 500).blur(radius: 100).offset(x: -geo.size.width * 0.45, y: geo.size.height * 0.40)
                 }
+                .opacity(solid ? 1 : look.opacity)
                 if animated && look.motionAllowed && look.ambient && look.appActive && !solid && !reducedMotion {
                     AmbientLight(color: look.style.highlight, intensity: look.motionStyle == "Cinematic" ? 0.10 : 0.045,
                                  minimumInterval: look.motionFrameInterval)
-                        .frame(width: geo.size.width, height: geo.size.height)
+                        .frame(width: geo.size.width, height: geo.size.height).opacity(look.opacity)
                 }
-                if look.grain && !look.clearWindow { FineGrain().opacity(look.style.isLight ? 0.018 : 0.025).blendMode(.softLight) }
+                if look.grain { FineGrain().opacity((look.style.isLight ? 0.018 : 0.025) * look.opacity).blendMode(.softLight) }
             }.frame(width: geo.size.width, height: geo.size.height).clipped()
         }.ignoresSafeArea().allowsHitTesting(false)
     }
@@ -258,23 +277,29 @@ struct LibrarySurface: ViewModifier {
         content.background {
             if !look.cardSurfaces && !elevated {
                 Color.clear
-            } else if solid || !look.glass {
+            } else if solid {
                 shape.fill(look.style.base).overlay(shape.fill(look.style.foreground.opacity(elevated ? 0.065 : 0.035)))
             } else {
-                #if compiler(>=6.2)
-                if #available(macOS 26, *) {
-                    shape.fill(.clear).glassEffect(.clear.tint(look.style.base.opacity(elevated ? 0.50 : 0.34)), in: shape)
-                        .overlay(shape.fill(look.style.foreground.opacity(elevated ? 0.035 : 0.018)))
-                } else {
-                    shape.fill(.ultraThinMaterial).overlay(shape.fill(look.style.base.opacity(elevated ? 0.40 : 0.25)))
+                ZStack {
+                    if look.glass {
+                        #if compiler(>=6.2)
+                        if #available(macOS 26, *) {
+                            shape.fill(.clear).glassEffect(.clear, in: shape)
+                                .opacity(look.opacity * (elevated ? 0.50 : 0.35))
+                        } else {
+                            shape.fill(.ultraThinMaterial).opacity(look.opacity * 0.35)
+                        }
+                        #else
+                        shape.fill(.ultraThinMaterial).opacity(look.opacity * 0.35)
+                        #endif
+                    }
+                    shape.fill(look.style.base.opacity(look.opacity * (elevated ? 0.60 : 0.40)))
+                    shape.fill(look.style.foreground.opacity(look.opacity * (elevated ? 0.045 : 0.025)))
                 }
-                #else
-                shape.fill(.ultraThinMaterial).overlay(shape.fill(look.style.base.opacity(elevated ? 0.40 : 0.25)))
-                #endif
             }
         }
         .overlay(shape.strokeBorder(LinearGradient(colors: [look.style.foreground.opacity(0.13), look.style.foreground.opacity(0.025), look.style.accent.opacity(elevated ? 0.19 : 0.06)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 0.75).opacity(look.cardSurfaces || elevated ? 1 : 0).allowsHitTesting(false))
-        .shadow(color: .black.opacity(elevated ? 0.12 : look.cardSurfaces ? 0.035 : 0), radius: elevated ? 22 : 10, y: elevated ? 10 : 4)
+        .shadow(color: .black.opacity(look.opacity * (elevated ? 0.12 : look.cardSurfaces ? 0.035 : 0)), radius: elevated ? 22 : 10, y: elevated ? 10 : 4)
     }
 }
 extension View {
