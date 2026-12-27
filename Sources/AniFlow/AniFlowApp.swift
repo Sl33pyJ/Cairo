@@ -135,7 +135,7 @@ struct MainView: View {
         }
         .overlay {
             if look.glass && !menuBarContent {
-                LiquidRim(radius: 17, strength: 0.75).padding(1)
+                LiquidRim(radius: CairoDesign.Radius.window, strength: 0.75).padding(1)
             }
         }
         .sheet(isPresented: $setupOpen) { SetupGuide() }
@@ -221,7 +221,7 @@ struct MainView: View {
                 KairoMark(color: look.style.accent).frame(width: 38, height: 38)
                 CairoWordmark()
             }.padding(.horizontal, 20).padding(.top, 35).padding(.bottom, 27)
-            Text("BROWSE").font(.system(size: 10, weight: .semibold)).tracking(1.7)
+            Text("BROWSE").font(CairoDesign.TypeStyle.section).tracking(1.3)
                 .foregroundStyle(.secondary).padding(.horizontal, 20).padding(.bottom, 10)
             ForEach([KairoSection.discover, .library, .schedule, .downloads], id: \.self) { item in
                 Button { withAnimation(look.sidebarAnimationIfAllowed(reduced: reduceMotion)) { section = item } } label: {
@@ -231,7 +231,7 @@ struct MainView: View {
             }
             if recentLibrary && !store.library.series.isEmpty {
                 Rectangle().fill(look.style.foreground.opacity(0.08)).frame(height: 1).padding(.vertical, 18).padding(.horizontal, 18)
-                Text("RECENT LIBRARY").font(.system(size: 10, weight: .semibold)).tracking(1.5).foregroundStyle(.secondary)
+                Text("RECENT LIBRARY").font(CairoDesign.TypeStyle.section).tracking(1.3).foregroundStyle(.secondary)
                     .padding(.horizontal, 20).padding(.bottom, 10)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 7) {
@@ -309,8 +309,8 @@ private struct SidebarLabel: View {
         .background {
             if selected {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(look.style.foreground.opacity(0.17))
-                    .overlay { LiquidRim(radius: 10, strength: 1) }
+                    .fill(look.style.selectedSurface)
+                    .overlay { RoundedRectangle(cornerRadius: CairoDesign.Radius.control, style: .continuous).strokeBorder(look.style.selectionEdge, lineWidth: 1) }
                     .matchedGeometryEffect(id: "sidebar selection", in: namespace)
             }
         }

@@ -154,7 +154,7 @@ extension Color {
     func sidebarAnimationIfAllowed(reduced: Bool) -> Animation? { reduced ? nil : sidebarAnimation }
     var controlAnimation: Animation? {
         guard motionAllowed && animateControls else { return nil }
-        return .easeOut(duration: 0.20 / motionSpeed)
+        return .easeOut(duration: CairoDesign.controlDuration / motionSpeed)
     }
     func resetMotion() {
         motion = true; energyMode = "Automatic"; motionStyle = "Balanced"; motionSpeed = 1
@@ -401,7 +401,7 @@ struct CairoSlider: View {
     let range: ClosedRange<Double>
     let label: String
     var step: Double? = nil
-    private let knob: CGFloat = 12
+    private let knob: CGFloat = CairoDesign.thumbSize
     private var fraction: Double {
         guard range.upperBound > range.lowerBound else { return 0 }
         return min(1, max(0, (value - range.lowerBound) / (range.upperBound - range.lowerBound)))
@@ -418,15 +418,19 @@ struct CairoSlider: View {
             let lit = enabled && look.bloom && (hovering || dragging || focused)
             ZStack(alignment: .leading) {
                 Capsule().fill(look.style.foreground.opacity(0.16))
-                    .frame(height: 3).padding(.horizontal, knob / 2)
-                Capsule().fill(look.style.accent)
-                    .frame(width: max(3, x), height: 3)
-                    .shadow(color: look.style.highlight.opacity(lit ? look.glowStrength * 0.65 : 0), radius: 5)
-                    .offset(x: knob / 2)
-                Circle().fill(look.style.highlight)
+                    .frame(height: CairoDesign.trackHeight).padding(.horizontal, knob / 2)
+                if fraction > 0 {
+                    Capsule().fill(LinearGradient(colors: [look.style.highlight, look.style.accent],
+                                                   startPoint: .leading, endPoint: .trailing))
+                        .frame(width: x + knob / 2, height: CairoDesign.trackHeight)
+                        .shadow(color: look.style.accent.opacity(lit ? look.glowStrength * 0.8 : 0), radius: 5)
+                        .offset(x: knob / 2)
+                }
+                Circle().fill(.white)
                     .overlay(Circle().strokeBorder(look.style.accent.opacity(0.75), lineWidth: 1))
                     .frame(width: knob, height: knob)
-                    .shadow(color: look.style.highlight.opacity(lit ? look.glowStrength : 0.15), radius: lit ? 6 : 2)
+                    .scaleEffect(dragging ? 1.26 : 1)
+                    .shadow(color: look.style.accent.opacity(lit ? look.glowStrength : 0.15), radius: lit ? 6 : 2)
                     .offset(x: x)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -512,8 +516,8 @@ struct SelectionRow: View {
             .background {
                 if selected {
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(look.style.foreground.opacity(0.17))
-                        .overlay { LiquidRim(radius: 10, strength: 1) }
+                        .fill(look.style.selectedSurface)
+                        .overlay { RoundedRectangle(cornerRadius: CairoDesign.Radius.control, style: .continuous).strokeBorder(look.style.selectionEdge, lineWidth: 1) }
                 }
             }
             .contentShape(Rectangle())

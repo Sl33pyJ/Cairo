@@ -216,6 +216,6 @@ private struct PreferenceCard<Content: View>: View {
             Label(title, systemImage: icon).font(.system(size: 15, weight: .semibold))
             Rectangle().fill(look.style.foreground.opacity(0.09)).frame(height: 1)
             content
-        }.frame(maxWidth: .infinity, alignment: .leading).padding(17).librarySurface(radius: 17)
+        }.frame(maxWidth: .infinity, alignment: .leading).padding(17).librarySurface(radius: CairoDesign.Radius.settings)
     }
 }

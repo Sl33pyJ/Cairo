@@ -309,7 +309,7 @@ struct DiscoveryHome: View {
     private var discoveryHeading: some View {
                 HStack(alignment: .bottom) {
                     VStack(alignment: .leading, spacing: 7) {
-                        Text("DISCOVER").font(.system(size: 10, weight: .semibold)).tracking(2.4).foregroundStyle(look.style.accent)
+                        Text("DISCOVER").font(CairoDesign.TypeStyle.section).tracking(1.3).foregroundStyle(look.style.accent)
                         Text("Explore anime").font(.system(size: 34, weight: .semibold)).tracking(-1.3)
                         Text("Find a series, build your watchlist, and keep up with new episodes.")
                             .font(.system(size: 13)).foregroundStyle(.secondary)
@@ -432,7 +432,7 @@ struct DiscoveryHome: View {
     }
     private func sectionHeading(_ title: String, subtitle: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(subtitle).font(.system(size: 9, weight: .semibold)).tracking(1.7).foregroundStyle(look.style.accent)
+            Text(subtitle).font(CairoDesign.TypeStyle.section).tracking(1.3).foregroundStyle(look.style.accent)
             Text(title).font(.system(size: 21, weight: .semibold)).tracking(-0.5)
         }
     }

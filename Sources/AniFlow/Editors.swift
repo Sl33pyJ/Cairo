@@ -83,7 +83,7 @@ private struct SettingsGroup<Content: View>: View {
             Text(title).font(.system(size: 15, weight: .semibold))
             content
         }.frame(maxWidth: .infinity, alignment: .leading)
-            .padding(18).librarySurface(radius: 17)
+            .padding(18).librarySurface(radius: CairoDesign.Radius.settings)
             .buttonStyle(GlowButtonStyle())
             .toggleStyle(SettingsSwitchStyle())
     }
@@ -140,7 +140,7 @@ struct SettingsView: View {
                 }.padding(12).frame(width: 175).frame(maxHeight: .infinity, alignment: .top)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
-                        Text(page.rawValue).font(.system(size: 28, weight: .semibold)).tracking(-0.9)
+                        Text(page.rawValue).font(CairoDesign.TypeStyle.title).tracking(-0.9)
                         Text(page.subtitle).font(.system(size: 13)).foregroundStyle(look.style.muted)
                         switch page {
                         case .style, .motion:
@@ -319,7 +319,7 @@ struct SettingsView: View {
                 SettingsGlass(artworkURL: artworkURL).clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             }
             .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .overlay { LiquidRim(radius: 22) }
+            .overlay { LiquidRim(radius: CairoDesign.Radius.window) }
             .preferredColorScheme(look.style.scheme).tint(accent)
             .onExitCommand { close() }
             .onAppear { password = Vault.get("qbit-password"); initialPassword = password; githubToken = Vault.get("github-release-read") }
