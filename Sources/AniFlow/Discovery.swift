@@ -270,6 +270,36 @@ struct DiscoveryHome: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 30) {
+                discoveryHeading
+                controls
+                if let issue = discovery.issue {
+                    Label(issue, systemImage: "wifi.exclamationmark").font(.caption).foregroundStyle(.secondary)
+                }
+                if searching { searchResults } else { homeShelves }
+                if discovery.loading && discovery.trending.isEmpty {
+                    ProgressView("Loading discovery…").frame(maxWidth: .infinity).padding(30)
+                }
+                Text("Catalog and artwork · AniList").font(.caption).foregroundStyle(.secondary)
+            }.padding(.horizontal, 32).padding(.top, 24).padding(.bottom, 32)
+                .frame(maxWidth: 1500).frame(maxWidth: .infinity)
+        }
+        .task { if !Store.isDesignDemo { await discovery.load(api: store.api, followed: store.library.series) } }
+        .task(id: search + "|" + genres.sorted().joined(separator: ",") + format + sort + String(airingOnly)) {
+            guard searching else { searchingNow = false; return }
+            searchingNow = true
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            guard !Task.isCancelled else { return }
+            await discovery.search(api: store.api, text: search, genres: genres.sorted(), format: format, sort: sort, airing: airingOnly)
+            if !Task.isCancelled { searchingNow = false }
+        }
+        .onChange(of: store.library.series.count) { _, _ in
+            Task { await discovery.loadSchedule(api: store.api, followed: store.library.series) }
+        }
+        .sheet(item: $preview) { item in
+            ExploreTitleView(item: item, openSeries: { id in preview = nil; openSeries(id) })
+        }
+    }
+    private var discoveryHeading: some View {
                 HStack(alignment: .bottom) {
                     VStack(alignment: .leading, spacing: 7) {
                         Text("DISCOVER").font(.system(size: 10, weight: .semibold)).tracking(2.4).foregroundStyle(look.style.accent)
@@ -282,11 +312,8 @@ struct DiscoveryHome: View {
                         Image(systemName: "arrow.clockwise")
                     }.buttonStyle(GlowButtonStyle()).help("Refresh discovery")
                 }
-                controls
-                if let issue = discovery.issue {
-                    Label(issue, systemImage: "wifi.exclamationmark").font(.caption).foregroundStyle(.secondary)
-                }
-                if searching {
+    }
+    @ViewBuilder private var searchResults: some View {
                     HStack {
                         Text("Browse results").font(.system(size: 22, weight: .semibold))
                         Spacer()
@@ -320,7 +347,8 @@ struct DiscoveryHome: View {
                             Spacer()
                         }
                     }
-                } else {
+    }
+    @ViewBuilder private var homeShelves: some View {
                     if let feature { hero(feature) }
                     if !continueItems.isEmpty { continueWatching }
                     if !discovery.schedule.isEmpty {
@@ -345,27 +373,6 @@ struct DiscoveryHome: View {
                     shelf("Popular airing", subtitle: "CURRENT SERIES", items: discovery.airing)
                     shelf("Top rated", subtitle: "COMMUNITY SCORES", items: discovery.popular)
                     shelf("Recently updated", subtitle: "CATALOG UPDATES", items: discovery.recent)
-                }
-                if discovery.loading && discovery.trending.isEmpty { ProgressView("Loading discovery…").frame(maxWidth: .infinity).padding(30) }
-                Text("Catalog and artwork · AniList").font(.caption).foregroundStyle(.secondary)
-            }.padding(.horizontal, 32).padding(.top, 24).padding(.bottom, 32)
-                .frame(maxWidth: 1500).frame(maxWidth: .infinity)
-        }
-        .task { if !Store.isDesignDemo { await discovery.load(api: store.api, followed: store.library.series) } }
-        .task(id: search + "|" + genres.sorted().joined(separator: ",") + format + sort + String(airingOnly)) {
-            guard searching else { searchingNow = false; return }
-            searchingNow = true
-            try? await Task.sleep(nanoseconds: 300_000_000)
-            guard !Task.isCancelled else { return }
-            await discovery.search(api: store.api, text: search, genres: genres.sorted(), format: format, sort: sort, airing: airingOnly)
-            if !Task.isCancelled { searchingNow = false }
-        }
-        .onChange(of: store.library.series.count) { _, _ in
-            Task { await discovery.loadSchedule(api: store.api, followed: store.library.series) }
-        }
-        .sheet(item: $preview) { item in
-            ExploreTitleView(item: item, openSeries: { id in preview = nil; openSeries(id) })
-        }
     }
     private var controls: some View {
         HStack(spacing: 12) {

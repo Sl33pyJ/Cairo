@@ -45,7 +45,6 @@ struct MainView: View {
     @Namespace private var sidebarPill
     @AppStorage("window.sidebarExpanded") private var sidebarVisible = true
     @AppStorage("window.recentLibrary") private var recentLibrary = true
-    @State private var appearanceOpen = false
     @State private var setupOpen = false
     @State private var cleanupOpen = false
     @EnvironmentObject var store: Store
@@ -74,7 +73,7 @@ struct MainView: View {
                     }
                     Menu {
                         Button("Follow anime…") { store.adding = true }
-                        Button("Appearance…") { appearanceOpen = true }
+                        Button("Appearance…") { store.settings = true }
                         Button("Setup guide…") { setupOpen = true }
                         Button("Episode cleanup…") { cleanupOpen = true }
                         Divider()
@@ -137,7 +136,6 @@ struct MainView: View {
         }
         .sheet(isPresented: $setupOpen) { SetupGuide() }
         .sheet(item: $store.playerItem) { NativePlayer(item: $0) }
-        .sheet(isPresented: $appearanceOpen) { AppearancePanel() }
         .sheet(isPresented: $cleanupOpen) { CleanupView() }
         .sheet(isPresented: $store.adding) { SeriesEditor() }
         .onAppear {
@@ -183,7 +181,7 @@ struct MainView: View {
                 }.buttonStyle(.plain).help(item.rawValue)
             }
             Spacer()
-            Button { appearanceOpen = true } label: { RailIcon(icon: "paintpalette", selected: false) }
+            Button { store.settings = true } label: { RailIcon(icon: "paintpalette", selected: false) }
                 .buttonStyle(.plain).help("Appearance")
             Button { store.settings = true } label: { RailIcon(icon: "gearshape", selected: store.settings) }
                 .buttonStyle(.plain).help("Settings")
@@ -252,7 +250,7 @@ struct MainView: View {
             } else { Spacer() }
             Spacer(minLength: 8)
             VStack(alignment: .leading, spacing: 12) {
-                Button { appearanceOpen = true } label: { Label("Appearance", systemImage: "paintpalette") }
+                Button { store.settings = true } label: { Label("Appearance", systemImage: "paintpalette") }
                 Button { store.settings = true } label: { Label("Settings", systemImage: "gearshape") }
                 Menu {
                     Button("Follow anime…") { store.adding = true }
