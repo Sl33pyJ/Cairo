@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="360" viewBox="0 0 1200 360">
+  <defs>
+    <linearGradient id="bg" x2="1" y2="1"><stop stop-color="#24211f"/><stop offset="1" stop-color="#111214"/></linearGradient>
+  </defs>
+  <rect x="1" y="1" width="1198" height="358" rx="28" fill="url(#bg)" stroke="#51443a"/>
+  <rect x="58" y="64" width="232" height="232" rx="52" fill="#222222" stroke="#675448"/>
+  <g transform="translate(68 74) scale(2.12)" fill="none" stroke="#ffd19e" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M25 82 L75 82 C79 82 81 79 81 75 L81 43 C86 40 88 36 88 31 C86 20 70 16 50 16 C30 16 14 20 12 31 C12 36 14 40 19 43 L19 75 C19 79 21 82 25 82 Z"/>
+    <path d="M38 48 h.01 M62 48 h.01 M43 58 C46 65 54 65 57 58"/>
+  </g>
+  <text x="332" y="155" fill="#f5eee7" font-family="system-ui, -apple-system, sans-serif" font-size="76" font-weight="650" letter-spacing="-4">Cairo</text>
+  <text x="336" y="205" fill="#d2c2b5" font-family="system-ui, -apple-system, sans-serif" font-size="25">Your personal anime library</text>
+  <text x="336" y="251" fill="#a99b90" font-family="system-ui, -apple-system, sans-serif" font-size="17">Sleepy Builds · macOS &amp; Linux</text>
+  <g transform="translate(950 102)">
+    <rect width="156" height="156" rx="36" fill="#272523" stroke="#51443a"/>
+    <g transform="translate(10 10) scale(1.36)" fill="none" stroke="#c7a486" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M24 35 C15 30 13 22 20 19 C26 13 33 17 36 23 C45 19 55 19 64 23 C67 17 74 13 80 19 C87 22 85 30 76 35 C83 41 85 48 85 56 C85 72 70 80 50 80 C30 80 15 72 15 56 C15 48 17 41 24 35 Z"/>
+      <path d="M36 46 h.01 M64 46 h.01 M45 54 Q50 50 55 54 Q50 62 45 54 M50 59 Q49 65 42 63 M50 59 Q51 65 58 63"/>
+    </g>
+  </g>
+</svg>
