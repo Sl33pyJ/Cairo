@@ -9,12 +9,13 @@ mkdir -p "$OUT"
 WORK=$(mktemp -d "$OUT/build.XXXXXX")
 "$PY" -m PyInstaller --noconfirm --clean --onedir --windowed --name Cairo \
   --distpath "$WORK/bin" --workpath "$WORK/work" --specpath "$WORK" \
-  --add-data "$ROOT/linux/cairo.png:." "$ROOT/linux/cairo_linux.py"
+  --add-data "$ROOT/linux/cairo.png:." --add-data "$ROOT/linux/mascots:mascots" "$ROOT/linux/cairo_linux.py"
 APP="$WORK/Cairo"
 mkdir -p "$APP/usr/bin" "$APP/usr/share/icons/hicolor/512x512/apps"
 mv "$WORK/bin/Cairo" "$APP/usr/bin/Cairo"
 cp "$ROOT/linux/AppRun" "$ROOT/linux/Cairo.desktop" "$APP/"
 cp "$ROOT/linux/cairo.png" "$APP/cairo.png"
+cp "$ROOT/linux/install-bazzite.sh" "$ROOT/linux/BAZZITE.md" "$APP/"
 mkdir -p "$APP/licenses"
 cp "$ROOT/linux/THIRD_PARTY.md" "$ROOT/ThirdParty/LGPL-3.0.txt" "$ROOT/ThirdParty/GPL-3.0.txt" "$APP/licenses/"
 cp "$ROOT/linux/cairo.png" "$APP/usr/share/icons/hicolor/512x512/apps/cairo.png"

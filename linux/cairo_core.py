@@ -15,7 +15,7 @@ import uuid
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-VERSION = "0.3.11"
+VERSION = "0.3.12"
 VIDEO = {".mp4", ".m4v", ".mov", ".mkv", ".webm", ".avi"}
 APPLE_EPOCH = 978307200
 FIELDS = """id idMal title { romaji english } coverImage { extraLarge large }

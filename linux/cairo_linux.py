@@ -13,7 +13,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from PySide6.QtCore import Qt, QObject, Signal, Slot, QRunnable, QThreadPool, QTimer, QSize, QUrl, QSettings, QPropertyAnimation, Property
-from PySide6.QtGui import QAction, QColor, QIcon, QPainter, QPixmap, QDesktopServices, QKeySequence, QShortcut
+from PySide6.QtGui import QAction, QColor, QIcon, QPainter, QPixmap, QImage, QDesktopServices, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QLabel,
     QPushButton, QToolButton, QLineEdit, QComboBox, QScrollArea, QStackedWidget, QFrame, QGridLayout,
     QSystemTrayIcon, QMenu, QFileDialog, QInputDialog, QMessageBox, QCheckBox, QSlider, QSpinBox,
@@ -22,6 +22,8 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
 from PySide6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PySide6.QtMultimediaWidgets import QVideoWidget
 from cairo_core import Library, Services, MALAuthorization, VERSION, VIDEO, media_title, atomic_json
+from dock_linux import NavigationDock, DOCK_LAYOUTS
+from artwork_cache import ArtworkCache
 
 
 class Signals(QObject):
@@ -32,13 +34,18 @@ class Signals(QObject):
 class Job(QRunnable):
     def __init__(self, fn):
         super().__init__()
+        self.setAutoDelete(False)
         self.fn, self.signals = fn, Signals()
 
     def run(self):
         try:
-            self.signals.done.emit(self.fn())
+            result = self.fn()
         except Exception as exc:
-            self.signals.failed.emit(str(exc))
+            try: self.signals.failed.emit(str(exc))
+            except RuntimeError: pass
+        else:
+            try: self.signals.done.emit(result)
+            except RuntimeError: pass
 
 
 class Switch(QAbstractButton):
@@ -259,6 +266,7 @@ class CairoWindow(QMainWindow):
         self.pool = QThreadPool.globalInstance()
         self.jobs = set()
         self.callbacks = {}
+        self.shutting_down = False
         self.pages = []
         self.index = -1
         self.player = None
@@ -274,7 +282,9 @@ class CairoWindow(QMainWindow):
                 pass
         self.auto_busy = False
         self.last_auto = 0
-        self.images = {}
+        self.artwork_cache = ArtworkCache()
+        self.cache_checking = False
+        self.apply_cache_policy()
         self.root = QWidget()
         self.setCentralWidget(self.root)
         outer = QVBoxLayout(self.root)
@@ -283,31 +293,53 @@ class CairoWindow(QMainWindow):
         top.addWidget(button("←", lambda: self.history(-1)))
         top.addWidget(button("→", lambda: self.history(1)))
         top.addWidget(label("Cairo", "brand"))
+        self.browse_tabs = []
+        for name, fn in (("Anime", lambda: self.show_browse(0)),):
+            tab = button(name, fn)
+            tab.setCheckable(True)
+            tab.setObjectName("browseTab")
+            self.browse_tabs.append(tab)
+            top.addWidget(tab)
         top.addStretch()
+        self.cache_indicator = button("Review cache", self.open_cache_settings)
+        self.cache_indicator.hide()
+        top.addWidget(self.cache_indicator)
         top.addWidget(button("Settings", self.settings_page))
         outer.addLayout(top)
         body = QHBoxLayout()
-        self.rail = QVBoxLayout()
-        side = QFrame()
-        side.setFixedWidth(185)
-        side.setLayout(self.rail)
-        for name, fn in (("Discover", self.discover), ("Library", self.library_page),
-                         ("Schedule", self.schedule), ("Downloads", self.downloads)):
-            self.rail.addWidget(button(name, fn))
-        self.rail.addWidget(label("CONTINUE WATCHING", "muted"))
-        self.continue_list = QVBoxLayout()
-        self.rail.addLayout(self.continue_list)
-        self.rail.addStretch()
-        body.addWidget(side)
+        self.outer_layout = outer
+        self.body_layout = body
         self.stack = QStackedWidget()
         body.addWidget(self.stack, 1)
         outer.addLayout(body, 1)
+        self.continue_menu = QMenu(self)
+        self.continue_button = button("Continue watching", lambda: self.continue_menu.exec(
+            self.continue_button.mapToGlobal(self.continue_button.rect().bottomLeft())))
+        top.addWidget(self.continue_button)
+        self.dock = NavigationDock([
+            ("Anime", "⌕", lambda: self.show_browse(0)),
+            ("Library", "▦", self.library_page),
+            ("Schedule", "▤", self.schedule),
+            ("Settings", "⚙", self.settings_page),
+        ], self.root)
+        self.dock_name = self.settings.value("appearance/dockLayout", DOCK_LAYOUTS[0])
+        self.dock_narrow = None
+        self.dock_position()
+        self.page_opacity = QGraphicsOpacityEffect(self.stack)
+        self.page_opacity.setEnabled(False)
+        self.stack.setGraphicsEffect(self.page_opacity)
+        self.page_fade = QPropertyAnimation(self.page_opacity, b"opacity", self)
+        self.page_fade.setDuration(160)
+        self.page_fade.finished.connect(lambda: self.page_opacity.setEnabled(False))
+        self.stack.currentChanged.connect(self.animate_page)
         self.apply_theme()
         self.refresh_continue()
         self.discover()
         self.timer = QTimer(self)
         self.timer.setInterval(60000)
         self.timer.timeout.connect(self.background_tick)
+        self.timer.timeout.connect(self.refresh_cache_status)
+        QTimer.singleShot(1000, self.refresh_cache_status)
         self.timer.start()
         self.update_timer = QTimer(self)
         self.update_timer.setInterval(3600000)
@@ -317,6 +349,61 @@ class CairoWindow(QMainWindow):
         for key, delta in (("Alt+Left", -1), ("Alt+Right", 1)):
             shortcut = QShortcut(QKeySequence(key), self)
             shortcut.activated.connect(lambda d=delta: self.history(d))
+
+    def dock_position(self):
+        if not hasattr(self, "dock"):
+            return
+        narrow = self.width() < 850
+        name = self.dock_name if self.dock_name in DOCK_LAYOUTS else DOCK_LAYOUTS[0]
+        self.outer_layout.removeWidget(self.dock)
+        self.body_layout.removeWidget(self.dock)
+        self.dock.rebuild(name, narrow, self.settings.value("appearance/dockLabels", False, type=bool))
+        self.dock_narrow = narrow
+        self.dock.setParent(self.root)
+        self.dock.setObjectName("floatingDock")
+        self.dock.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.dock.setVisible(self.settings.value("appearance/dockVisible", True, type=bool))
+        self.place_dock()
+
+    def place_dock(self):
+        if not hasattr(self, "dock") or not hasattr(self, "stack"):
+            return
+        dock = self.dock
+        dock.adjustSize()
+        area = self.stack.geometry()
+        size = dock.sizeHint()
+        name = self.dock_name
+        rail = name == "Left Floating Rail" or (name == "Adaptive Glass Dock" and self.dock_narrow)
+        if name == "Split Glass Dock" and not self.dock_narrow:
+            size.setWidth(max(size.width(), area.width() - 24))
+        x = area.x() + (12 if rail else area.width() - size.width() - 12 if name == "Compact Corner Dock" else (area.width() - size.width()) // 2)
+        y = area.y() + ((area.height() - size.height()) // 2 if rail else 12 if name == "Top Capsule" else area.height() - size.height() - 12)
+        dock.setGeometry(x, y, size.width(), size.height())
+        dock.raise_()
+
+    def animate_page(self, _index):
+        if not hasattr(self, "page_fade"):
+            return
+        self.page_fade.stop()
+        self.page_opacity.setEnabled(False)
+        if self.player or not self.settings.value("motion/pages", True, type=bool):
+            return
+        self.page_opacity.setOpacity(0.65)
+        self.page_opacity.setEnabled(True)
+        self.page_fade.setStartValue(0.65)
+        self.page_fade.setEndValue(1.0)
+        self.page_fade.start()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        QTimer.singleShot(0, self.place_dock)
+        if hasattr(self, "dock") and self.dock_narrow != (self.width() < 850):
+            self.dock_position()
+
+    def select_dock_page(self, title):
+        if hasattr(self, "dock"):
+            names = {"Discover": "Anime"}
+            self.dock.select(names.get(title, title))
 
     def background_tick(self):
         if not self.settings.value("automation/enabled", False, type=bool) or self.auto_busy:
@@ -436,13 +523,21 @@ class CairoWindow(QMainWindow):
           QLabel#brand {font-size:26px; font-weight:700;}
           QLabel#heading {font-size:25px; font-weight:700;}
           QLabel#muted {color:#adb5c2; font-size:11px; font-weight:600;}
-          QPushButton,QToolButton {background:rgba(130,140,155,40); border:1px solid rgba(200,210,225,50); border-radius:9px; padding:8px 12px;}
-          QPushButton:hover,QToolButton:hover {border-color:%s; background:rgba(150,160,175,65);}
+          QPushButton,QToolButton {background:transparent; border:0; border-radius:8px; padding:7px 10px;}
+          QPushButton:hover,QToolButton:hover {background:rgba(150,160,175,45);}
+          QPushButton#browseTab {border-radius:16px;}
+          QPushButton#browseTab:checked {background:%s; color:#16181c;}
           QLineEdit,QComboBox,QSpinBox,QListWidget {background:rgba(110,120,135,40); border:1px solid #525762; border-radius:7px; padding:6px;}
+          QWidget#floatingDock {background:transparent;}
+          QFrame#navigationDock {background:rgba(120,130,145,115); border:1px solid %s; border-radius:20px;}
+          QPushButton#dockButton {background:transparent; border-radius:15px; padding:8px 12px;}
+          QPushButton#dockButton:checked {background:%s; color:#16181c;}
           QScrollArea {border:0;} QSlider::handle:horizontal {background:%s; width:15px; border-radius:7px;}
-        """ % (bg, accent, accent))
+        """ % (bg, accent, accent, accent, accent))
 
     def work(self, fn, done, failed=None):
+        if self.shutting_down:
+            return
         job = Job(fn)
         self.jobs.add(job)
         self.callbacks[job.signals] = (job, done, failed or self.error)
@@ -466,11 +561,20 @@ class CairoWindow(QMainWindow):
         QMessageBox.warning(self, "Cairo", msg)
 
     def new_page(self, title):
+        self.select_dock_page(title)
+        if hasattr(self, "browse_tabs"):
+            if title in ("Discover",):
+                selected = 0 if title == "Discover" else 1
+                for i, tab in enumerate(self.browse_tabs):
+                    tab.setChecked(i == selected)
         scroll = QScrollArea()
+        scroll.setProperty("pageTitle", title)
+        if title in ("Discover",):
+            scroll.setProperty("browseIndex", 0 if title == "Discover" else 1)
         scroll.setWidgetResizable(True)
         content = QWidget()
         layout = QVBoxLayout(content)
-        layout.setContentsMargins(18, 12, 18, 18)
+        layout.setContentsMargins(18, 12, 18, 80)
         layout.addWidget(label(title, "heading"))
         scroll.setWidget(content)
         while len(self.pages) > self.index + 1:
@@ -483,40 +587,103 @@ class CairoWindow(QMainWindow):
         self.stack.setCurrentWidget(scroll)
         return layout
 
+    def show_browse(self, index):
+        for i, page in enumerate(self.pages):
+            if page.property("browseIndex") == index:
+                self.index = i
+                self.stack.setCurrentWidget(page)
+                self.select_dock_page("Discover")
+                for n, tab in enumerate(self.browse_tabs):
+                    tab.setChecked(n == index)
+                return
+        if index == 0:
+            self.discover()
+
     def history(self, delta):
         idx = self.index + delta
         if 0 <= idx < len(self.pages):
             self.index = idx
             self.stack.setCurrentWidget(self.pages[idx])
+            title = self.pages[idx].property("pageTitle")
+            self.select_dock_page(title or "")
+            selected = self.pages[idx].property("browseIndex")
+            if selected is not None:
+                for i, tab in enumerate(self.browse_tabs):
+                    tab.setChecked(i == selected)
 
     def image(self, url, target, width, height):
+        accent = QColor(self.settings.value("accent", "#aab5c5"))
+        if not accent.isValid():
+            accent = QColor("#aab5c5")
+        target.setStyleSheet(
+            "QLabel { background: transparent; border: 1px solid rgba(%d,%d,%d,100); border-radius: 12px; }"
+            % (accent.red(), accent.green(), accent.blue()))
+        target.setContentsMargins(1, 1, 1, 1)
         if not url or urlsplit(url).scheme != "https":
             return
-        def display(data):
-            if not target.isVisible() and target.parent() is None:
+        ratio = target.devicePixelRatioF()
+        def load():
+            with self.artwork_cache.processing:
+                data = self.artwork_cache.get(url, Services().request)
+                if not data:
+                    return None
+                image = QImage.fromData(data)
+                if image.isNull():
+                    return None
+                return image.scaled(round(width * ratio), round(height * ratio),
+                                    Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                                    Qt.TransformationMode.SmoothTransformation)
+        def display(image):
+            if image is None:
                 return
-            pix = QPixmap()
-            if pix.loadFromData(data):
-                target.setPixmap(pix.scaled(width, height, Qt.AspectRatioMode.KeepAspectRatioByExpanding,
-                                            Qt.TransformationMode.SmoothTransformation))
+            try:
+                pix = QPixmap.fromImage(image)
+                pix.setDevicePixelRatio(ratio)
+                target.setPixmap(pix)
+                target.setAlignment(Qt.AlignmentFlag.AlignCenter)
                 target.setFixedSize(width, height)
                 target.setScaledContents(False)
-        if url in self.images:
-            display(self.images[url])
-        else:
-            def loaded(data):
-                self.images[url] = data
-                try:
-                    display(data)
-                except RuntimeError:
-                    pass
-            self.work(lambda: Services().request(url), loaded, lambda _: None)
+            except RuntimeError:
+                pass  # The page may have been closed while the image was loading.
+        self.work(load, display, lambda _: None)
+
+    def apply_cache_policy(self):
+        self.artwork_cache.memory_limit = (16 if self.settings.value("storage/lowMemory", False, type=bool) else 64) * 1024 * 1024
+        limit = int(self.settings.value("storage/cacheLimitMB", 256))
+        self.artwork_cache.disk_limit = (limit if limit in (128, 256, 512, 1024) else 256) * 1024 * 1024
+
+    def refresh_cache_status(self):
+        if self.cache_checking or not hasattr(self, "cache_indicator"):
+            return
+        self.cache_checking = True
+        def done(size):
+            self.cache_checking = False
+            self.cache_indicator.setVisible(size >= self.artwork_cache.disk_limit * .75)
+            self.cache_indicator.setToolTip("Generated artwork cache: {:.1f} MB".format(size / 1024**2))
+        def failed(_):
+            self.cache_checking = False
+        self.work(self.artwork_cache.size, done, failed)
+
+    def open_cache_settings(self):
+        self.settings_page()
+        scroll = self.stack.currentWidget()
+        heading = self.cache_heading
+        QTimer.singleShot(0, lambda: scroll.ensureWidgetVisible(heading))
+
+    def maintain_cache(self, clear=False):
+        if clear and QMessageBox.question(self, "Clear generated artwork?",
+                "Remove downloaded artwork cache only? Your videos, library and settings will be kept.",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+                QMessageBox.StandardButton.Cancel) != QMessageBox.StandardButton.Yes:
+            return
+        def done(result):
+            self.statusBar().showMessage("Cache cleared." if clear and not result else
+                "Some cache files could not be removed." if clear else "Artwork cache optimized.", 8000)
+            self.refresh_cache_status()
+        self.work(self.artwork_cache.clear if clear else self.artwork_cache.optimize, done)
 
     def refresh_continue(self):
-        while self.continue_list.count():
-            item = self.continue_list.takeAt(0)
-            if item.widget():
-                item.widget().deleteLater()
+        self.continue_menu.clear()
         entries = []
         for series in self.library.series:
             for ep in series.get("downloads", []):
@@ -524,8 +691,9 @@ class CairoWindow(QMainWindow):
                 if not ep.get("watched") and p.get("duration", 0) > 0 and 0 < p.get("position", 0) < p["duration"] * .95 and Path(ep.get("localPath") or "/nonexistent").is_file():
                     entries.append((p.get("updated", 0), series, ep))
         for _, series, ep in sorted(entries, key=lambda x: -x[0])[:8]:
-            self.continue_list.addWidget(button(series["title"] + " · " + str(ep["number"]),
-                                                lambda s=series, e=ep: self.play(s, e)))
+            self.continue_menu.addAction(series["title"] + " · " + str(ep["number"]),
+                                         lambda checked=False, s=series, e=ep: self.play(s, e))
+        self.continue_button.setEnabled(bool(entries))
 
     def discover(self):
         layout = self.new_page("Discover")
@@ -578,10 +746,15 @@ class CairoWindow(QMainWindow):
 
     def library_page(self):
         layout = self.new_page("Library")
-        layout.addWidget(button("Import Cairo library", self.import_library))
+        tabs = QTabWidget()
+        layout.addWidget(tabs)
+        anime = QWidget()
+        box = QVBoxLayout(anime)
+        box.addWidget(button("Import Cairo library", self.import_library))
         for series in sorted(self.library.series, key=lambda x: x["title"].casefold()):
-            layout.addWidget(button(series["title"], lambda s=series: self.series_detail(s)))
-        layout.addStretch()
+            box.addWidget(button(series["title"], lambda s=series: self.series_detail(s)))
+        box.addStretch()
+        tabs.addTab(anime, "Anime")
 
     def import_library(self):
         path, _ = QFileDialog.getOpenFileName(self, "Import Cairo library JSON", "", "JSON (*.json)")
@@ -745,6 +918,8 @@ class CairoWindow(QMainWindow):
         self.work(auth.complete, connected)
 
     def play(self, series, ep):
+        self.page_fade.stop()
+        self.page_opacity.setEnabled(False)
         if self.player:
             self.player.close_player()
         player = Player(self.library, series, ep)
@@ -852,17 +1027,94 @@ class CairoWindow(QMainWindow):
     def settings_page(self):
         layout = self.new_page("Settings")
         form = QFormLayout()
+        dock = QComboBox()
+        dock.addItems(DOCK_LAYOUTS)
+        dock.setCurrentText(self.dock_name)
+        def select_dock(name):
+            self.dock_name = name
+            self.settings.setValue("appearance/dockLayout", name)
+            self.dock_position()
+        dock.currentTextChanged.connect(select_dock)
+        mascot = QComboBox()
+        mascot.addItems(["Toast", "Bear", "Books", "Film"])
+        mascot.setCurrentText(self.settings.value("appearance/menuMascot", "Toast"))
+        def select_mascot(name):
+            self.settings.setValue("appearance/menuMascot", name)
+            if hasattr(self, "tray"):
+                self.tray.setIcon(mascot_icon(name))
+        mascot.currentTextChanged.connect(select_mascot)
+        form.addRow("Menu icon", mascot)
+        form.addRow("Navigation dock", dock)
+        visible = Switch("Show navigation dock", self.settings.value("appearance/dockVisible", True, type=bool))
+        def set_dock_visible(value):
+            self.settings.setValue("appearance/dockVisible", value)
+            self.dock.setVisible(value)
+            self.place_dock()
+        visible.toggled.connect(set_dock_visible)
+        layout.addWidget(visible)
+        storage_limit = QComboBox()
+        for value in (128, 256, 512, 1024):
+            storage_limit.addItem(str(value) + " MB", value)
+        storage_limit.setCurrentIndex(max(0, storage_limit.findData(int(self.settings.value("storage/cacheLimitMB", 256)))))
+        def update_limit(_):
+            self.settings.setValue("storage/cacheLimitMB", storage_limit.currentData())
+            self.apply_cache_policy()
+            self.maintain_cache()
+        storage_limit.currentIndexChanged.connect(update_limit)
+        form.addRow("Artwork cache limit", storage_limit)
+        low_memory = Switch("Use less memory for artwork", self.settings.value("storage/lowMemory", False, type=bool))
+        def update_memory(value):
+            self.settings.setValue("storage/lowMemory", value)
+            self.apply_cache_policy()
+            self.maintain_cache()
+        low_memory.toggled.connect(update_memory)
+        layout.addWidget(low_memory)
+        self.cache_heading = label("Generated artwork cache", "heading")
+        layout.addWidget(self.cache_heading)
+        layout.addWidget(label("Cleanup keeps your videos, library and settings. Artwork is downloaded again when needed."))
+        layout.addWidget(button("Clear artwork cache…", lambda: self.maintain_cache(True)))
+        layout.addWidget(button("Optimize artwork cache", self.maintain_cache))
+        usage = label("Checking cache size…", "muted")
+        layout.addWidget(usage)
+        def show_usage(size):
+            try:
+                usage.setText("{:.1f} MB used".format(size / 1024**2))
+            except RuntimeError:
+                pass
+        self.work(self.artwork_cache.size, show_usage, lambda _: None)
+        labels = Switch("Show dock labels", self.settings.value("appearance/dockLabels", False, type=bool))
+        def select_labels(value):
+            self.settings.setValue("appearance/dockLabels", value)
+            self.dock_position()
+        labels.toggled.connect(select_labels)
+        layout.addWidget(labels)
+        motion = Switch("Animate page transitions", self.settings.value("motion/pages", True, type=bool))
+        motion.toggled.connect(lambda value: self.settings.setValue("motion/pages", value))
+        layout.addWidget(motion)
         dest = QLineEdit(self.library.prefs.get("destination", ""))
         url = QLineEdit(self.library.prefs.get("qbitURL", ""))
         user = QLineEdit(self.library.prefs.get("username", ""))
         password = QLineEdit(self.password)
         password.setEchoMode(QLineEdit.EchoMode.Password)
         form.addRow("Library folder", dest)
-        form.addRow("qBittorrent URL", url)
-        form.addRow("Username", user)
+        advanced = QToolButton()
+        advanced.setText("Advanced transfer settings")
+        advanced.setCheckable(True)
+        advanced.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        advanced.setArrowType(Qt.ArrowType.RightArrow)
+        layout.addWidget(advanced)
+        transfer_box = QWidget()
+        transfer_form = QFormLayout(transfer_box)
+        transfer_form.addRow("qBittorrent URL", url)
+        transfer_form.addRow("Username", user)
+        transfer_box.hide()
+        advanced.toggled.connect(lambda checked: (transfer_box.setVisible(checked),
+            advanced.setArrowType(Qt.ArrowType.DownArrow if checked else Qt.ArrowType.RightArrow)))
+        layout.addWidget(transfer_box)
+        transfer_form.addRow(button("View transfers", self.downloads))
         client = QLineEdit(self.library.prefs.get("clientID", ""))
         form.addRow("MyAnimeList client ID", client)
-        form.addRow("qBittorrent password", password)
+        transfer_form.addRow("qBittorrent password", password)
         remember = Switch("Save password to system keyring", self.settings.value("credentials/keyring", False, type=bool))
         remember.setEnabled(bool(shutil.which("secret-tool")))
         layout.addWidget(remember)
@@ -975,6 +1227,15 @@ class CairoWindow(QMainWindow):
         return QSystemTrayIcon.isSystemTrayAvailable()
 
 
+def mascot_icon(name="Toast"):
+    name = name.lower() if name in ("Toast", "Bear", "Books", "Film") else "toast"
+    svg = (Path(__file__).with_name("mascots") / (name + ".svg")).read_text()
+    svg = svg.replace("currentColor", "#d9dce2")
+    pixmap = QPixmap()
+    pixmap.loadFromData(svg.encode(), "SVG")
+    return QIcon(pixmap)
+
+
 def main():
     app = QApplication(sys.argv)
     app.setApplicationName("Cairo")
@@ -983,9 +1244,13 @@ def main():
     if not icon.isNull():
         app.setWindowIcon(icon)
     window = CairoWindow()
+    window.work(window.artwork_cache.clean_expired, lambda _: None, lambda _: None)
     # Finish worker emissions while their Qt signal objects are still alive.
-    app.aboutToQuit.connect(lambda: window.pool.waitForDone())
-    window.tray = QSystemTrayIcon(icon if not icon.isNull() else app.style().standardIcon(QStyle.StandardPixmap.SP_MediaPlay), window)
+    def finish_workers():
+        window.shutting_down = True
+        window.pool.waitForDone()
+    app.aboutToQuit.connect(finish_workers)
+    window.tray = QSystemTrayIcon(mascot_icon(window.settings.value("appearance/menuMascot", "Toast")), window)
     menu = QMenu()
     menu.addAction("Show Cairo", lambda: (window.show(), window.raise_(), window.activateWindow()))
     menu.addAction("Settings", lambda: (window.show(), window.settings_page()))
