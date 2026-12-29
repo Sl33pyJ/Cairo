@@ -185,23 +185,30 @@ extension Store {
 
 struct RemoteArtwork: View {
     let url: String?
+    var maxPixels = 1024
+    @State private var image: NSImage?
     var body: some View {
-        if Store.isDesignDemo, let file = url.flatMap(URL.init(string:)), file.isFileURL, let image = NSImage(contentsOf: file) {
-            Image(nsImage: image).resizable().scaledToFill().clipped()
-        } else {
-            remote
-        }
-    }
-    private var remote: some View {
-        AsyncImage(url: url.flatMap(URL.init(string:))) { phase in
-            if let image = phase.image { image.resizable().scaledToFill() }
-            else {
+        Group {
+            if let image {
+                Image(nsImage: image).resizable().scaledToFill()
+            } else {
                 ZStack {
                     LinearGradient(colors: [Color(hex: 0x333333), Color(hex: 0x191919)], startPoint: .topLeading, endPoint: .bottomTrailing)
-                    Image(systemName: phase.error == nil ? "film" : "photo").foregroundStyle(.white.opacity(0.35))
+                    Image(systemName: "film").foregroundStyle(.white.opacity(0.35))
                 }
             }
-        }.clipped()
+        }
+        .clipped()
+        .task(id: url) {
+            image = nil
+            guard let url = url.flatMap(URL.init(string:)) else { return }
+            if Store.isDesignDemo && url.isFileURL {
+                image = NSImage(contentsOf: url)
+                return
+            }
+            let result = await ArtworkStore.shared.image(for: url, maxPixels: maxPixels)
+            if !Task.isCancelled { image = result }
+        }
     }
 }
 
@@ -222,10 +229,10 @@ struct PosterCard: View {
                 Button(action: onOpen) {
                     RemoteArtwork(url: artwork)
                         .frame(width: width, height: width * 1.43)
-                        .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
-                        .overlay { LiquidRim(radius: 13, strength: hovering ? 1 : 0.45) }
+                        .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous)).overlay { ArtworkOutline(radius: 13) }
+                        .overlay { LiquidRim(radius: 13, strength: hovering ? 0.75 : 0.25) }
                         .shadow(color: .black.opacity(0.20), radius: 8, y: 4)
-                }.buttonStyle(.plain)
+                }.buttonStyle(ArtworkButtonStyle()).accessibilityLabel("Open \(title)")
                 if let onFollow {
                     Button(action: onFollow) {
                         Image(systemName: followed ? "checkmark" : "plus")
@@ -247,26 +254,36 @@ struct PosterCard: View {
     }
 }
 
+@MainActor final class AnimeBrowseState: ObservableObject {
+    @Published var search = ""
+    @Published var genres: Set<String> = []
+    @Published var format = ""
+    @Published var sort = "POPULARITY_DESC"
+    @Published var airingOnly = false
+    @Published var featureIndex = 0
+}
+
 struct DiscoveryHome: View {
     @EnvironmentObject var store: Store
     @EnvironmentObject var look: Appearance
     @ObservedObject var discovery: DiscoveryStore
+    @ObservedObject var browseState: AnimeBrowseState
+    var scrollMemory: ScrollMemory? = nil
     let openSeries: (UUID) -> Void
     var openCatalog: ((DiscoveryAnime) -> Void)? = nil
-    @State private var search = ""
-    @State private var genres: Set<String> = []
-    @State private var format = ""
-    @State private var sort = "POPULARITY_DESC"
-    @State private var airingOnly = false
     @State private var preview: DiscoveryAnime?
-    @State private var featureIndex = 0
     @State private var searchingNow = false
+    private var search: String { browseState.search }
+    private var genres: Set<String> { browseState.genres }
+    private var format: String { browseState.format }
+    private var sort: String { browseState.sort }
+    private var airingOnly: Bool { browseState.airingOnly }
     private let genreOptions = ["Action", "Adventure", "Comedy", "Drama", "Fantasy", "Horror", "Mystery", "Romance", "Sci-Fi", "Slice of Life", "Sports", "Supernatural", "Thriller", "Music", "Mecha", "Psychological"]
     private let sorts = [("Popular", "POPULARITY_DESC"), ("Trending", "TRENDING_DESC"), ("Top rated", "SCORE_DESC"), ("Newest", "START_DATE_DESC")]
     private var searching: Bool { !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !genres.isEmpty || !format.isEmpty || airingOnly }
     private var feature: DiscoveryAnime? {
         guard !discovery.trending.isEmpty else { return nil }
-        return discovery.trending[featureIndex % discovery.trending.count]
+        return discovery.trending[browseState.featureIndex % discovery.trending.count]
     }
     private var searchTaskKey: String {
         let filters = genres.sorted().joined(separator: ",")
@@ -306,8 +323,9 @@ struct DiscoveryHome: View {
                     ProgressView("Loading discovery…").frame(maxWidth: .infinity).padding(30)
                 }
                 Text("Catalog and artwork · AniList").font(.caption).foregroundStyle(.secondary)
-            }.padding(.horizontal, 32).padding(.top, 24).padding(.bottom, 32)
+            }.padding(.horizontal, 32).padding(.top, 24).padding(.bottom, 84)
                 .frame(maxWidth: 1500).frame(maxWidth: .infinity)
+                .background { ScrollPositionReader(memory: scrollMemory) }
         }
     }
     private var discoveryHeading: some View {
@@ -329,7 +347,7 @@ struct DiscoveryHome: View {
                         Text("Browse results").font(.system(size: 22, weight: .semibold))
                         Spacer()
                         if searchingNow { ProgressView().controlSize(.small) }
-                        Menu { ForEach(sorts, id: \.1) { entry in Button(entry.0) { sort = entry.1 } } }
+                        Menu { ForEach(sorts, id: \.1) { entry in Button(entry.0) { browseState.sort = entry.1 } } }
                         label: { Label(sorts.first { $0.1 == sort }?.0 ?? "Sort", systemImage: "arrow.up.arrow.down") }
                     }
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 190), spacing: 20)], alignment: .leading, spacing: 22) {
@@ -388,24 +406,25 @@ struct DiscoveryHome: View {
     private var controls: some View {
         HStack(spacing: 12) {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-            TextField("Search titles, or browse by genre", text: $search).textFieldStyle(.plain)
-            if !search.isEmpty { Button { search = "" } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain) }
+            TextField("", text: $browseState.search, prompt: Text("Search titles, or browse by genre").foregroundStyle(look.style.isLight ? look.style.foreground.opacity(0.7) : .white.opacity(0.75)))
+                .textFieldStyle(.plain).foregroundStyle(look.style.isLight ? look.style.foreground : .white)
+            if !search.isEmpty { Button { browseState.search = "" } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain) }
             Divider().frame(height: 22)
             Menu {
                 ForEach(genreOptions, id: \.self) { genre in
-                    Button { if genres.contains(genre) { genres.remove(genre) } else { genres.insert(genre) } } label: {
+                    Button { if genres.contains(genre) { browseState.genres.remove(genre) } else { browseState.genres.insert(genre) } } label: {
                         if genres.contains(genre) { Label(genre, systemImage: "checkmark") } else { Text(genre) }
                     }
                 }
-                if !genres.isEmpty { Divider(); Button("Clear genres") { genres = [] } }
+                if !genres.isEmpty { Divider(); Button("Clear genres") { browseState.genres = [] } }
             } label: { Label(genres.isEmpty ? "Genres" : "Genres · \(genres.count)", systemImage: "line.3.horizontal.decrease") }
             Menu {
-                Button("All formats") { format = "" }
+                Button("All formats") { browseState.format = "" }
                 ForEach([("TV series", "TV"), ("Movie", "MOVIE"), ("OVA", "OVA"), ("ONA", "ONA"), ("Special", "SPECIAL")], id: \.1) { entry in
-                    Button(entry.0) { format = entry.1 }
+                    Button(entry.0) { browseState.format = entry.1 }
                 }
                 Divider()
-                Toggle("Currently airing only", isOn: $airingOnly)
+                Toggle("Currently airing only", isOn: $browseState.airingOnly)
             } label: { Label(format.isEmpty ? "Filters" : format, systemImage: "slider.horizontal.3") }
         }.menuStyle(.borderlessButton).font(.system(size: 12, weight: .medium))
             .padding(15).librarySurface(radius: 14)
@@ -413,7 +432,7 @@ struct DiscoveryHome: View {
     private func hero(_ item: DiscoveryAnime) -> some View {
         GeometryReader { geo in
             ZStack(alignment: .bottomLeading) {
-                RemoteArtwork(url: item.bannerImage ?? item.coverImage.best)
+                RemoteArtwork(url: item.bannerImage ?? item.coverImage.best, maxPixels: 2560)
                     .frame(width: geo.size.width, height: geo.size.height).clipped()
                 LinearGradient(colors: [.black.opacity(0.18), .black.opacity(0.80)], startPoint: .top, endPoint: .bottom)
                 LinearGradient(colors: [.black.opacity(0.58), .clear], startPoint: .leading, endPoint: .trailing)
@@ -429,10 +448,15 @@ struct DiscoveryHome: View {
                         }.buttonStyle(GlowButtonStyle()).disabled(item.idMal == nil)
                     }.padding(.top, 3)
                 }.padding(24)
-                VStack { HStack { Spacer(); Button { featureIndex += 1 } label: { Image(systemName: "chevron.right").padding(10).background(.black.opacity(0.55), in: Circle()) }.buttonStyle(.plain).help("Next featured series") } ; Spacer() }.padding(16).foregroundStyle(.white)
-            }.clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                if discovery.trending.count > 1 {
+                    VStack { FeaturedNavigation(previous: {
+                        browseState.featureIndex = (browseState.featureIndex % discovery.trending.count + discovery.trending.count - 1) % discovery.trending.count
+                    }, next: { browseState.featureIndex = (browseState.featureIndex + 1) % discovery.trending.count }); Spacer() }
+                }
+            }.clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous)).overlay { ArtworkOutline(radius: 20) }
                 .overlay { LiquidRim(radius: 20, strength: 0.65) }
-        }.frame(height: 295)
+                .modifier(ArtworkHalo(radius: 20))
+        }.frame(height: 295).padding(.vertical, 16)
     }
     private func sectionHeading(_ title: String, subtitle: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -456,8 +480,8 @@ struct DiscoveryHome: View {
                 ScrollView(.horizontal) {
                     LazyHStack(alignment: .top, spacing: 16) {
                         ForEach(items) { item in card(item).modifier(ShelfScrollFeedback()) }
-                    }
-                }.scrollIndicators(.hidden)
+                    }.modifier(ShelfGlowSpace())
+                }.scrollIndicators(.hidden).padding(.horizontal, -20)
             }
         }
     }
@@ -487,7 +511,7 @@ struct DiscoveryHome: View {
                                 ZStack {
                                     EpisodeThumbnail(series: item.series, video: store.videoURL(item.episode), width: 230, height: 130)
                                     Image(systemName: "play.circle.fill").font(.system(size: 34)).foregroundStyle(.white)
-                                }.clipShape(RoundedRectangle(cornerRadius: 12))
+                                }.clipShape(RoundedRectangle(cornerRadius: 12)).overlay { ArtworkOutline(radius: 12) }
                             }.buttonStyle(.plain)
                             ProgressView(value: item.progress.fraction)
                             Button { openSeries(item.series.id) } label: { Text(item.series.title).font(.callout.weight(.semibold)).lineLimit(1) }.buttonStyle(.plain)

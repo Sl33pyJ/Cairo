@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import QuartzCore
+import Combine
 
 // A retained hosting controller keeps navigation and settings alive between presentations.
 @MainActor final class WindowMode: NSObject, ObservableObject, NSWindowDelegate {
@@ -12,6 +13,11 @@ import QuartzCore
         let settings: Bool
     }
     @Published var destination: Destination?
+    private var iconSubscription: AnyCancellable?
+    private var activitySubscriptions = Set<AnyCancellable>()
+    private var iconTimer: Timer?
+    private var iconFrame = 0
+    private var activityDefaultsObserver: NSObjectProtocol?
     private var statusItem: NSStatusItem?
     private var popover: NSPopover?
     private var detachedWindow: NSWindow?
@@ -42,13 +48,24 @@ import QuartzCore
         popover = panel
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = item.button {
-            button.image = KairoGlyph.statusImage()
+            button.image = KairoGlyph.statusImage(look.menuMascot)
             button.target = self
             button.action = #selector(statusClicked(_:))
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
             button.toolTip = "Cairo"
         }
         statusItem = item
+        iconSubscription = look.$menuMascot.sink { [weak self] mascot in
+            self?.statusItem?.button?.image = KairoGlyph.statusImage(mascot)
+        }
+        let refresh: () -> Void = { [weak self] in
+            Task { @MainActor in self?.updateIconActivity() }
+        }
+        look.objectWillChange.sink { _ in refresh() }.store(in: &activitySubscriptions)
+        store.$torrents.sink { _ in refresh() }.store(in: &activitySubscriptions)
+        store.$busy.sink { _ in refresh() }.store(in: &activitySubscriptions)
+        store.playback.$isPlaying.sink { _ in refresh() }.store(in: &activitySubscriptions)
+        activityDefaultsObserver = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { _ in refresh() }
         let events: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown]
         localMonitor = NSEvent.addLocalMonitorForEvents(matching: events) { [weak self] event in
             guard let self, self.popover?.isShown == true else { return event }
@@ -70,7 +87,38 @@ import QuartzCore
             }
         }
     }
+    private func updateIconActivity() {
+        guard let store, let look else { return }
+        let defaults = UserDefaults.standard
+        let enabled = defaults.bool(forKey: "menuMotion.enabled")
+        let downloads = defaults.object(forKey: "menuMotion.downloads") as? Bool ?? true
+        let playback = defaults.object(forKey: "menuMotion.playback") as? Bool ?? true
+        let transferring = store.torrents.contains { torrent in
+            let state = torrent.state.lowercased()
+            return torrent.progress < 1 && (state.contains("downloading") || state.contains("metadl") || state.contains("forceddl"))
+        }
+        let active = enabled && look.motionAllowed && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion &&
+            ((downloads && (store.busy || transferring)) || (playback && store.playback.isPlaying))
+        if active, iconTimer == nil {
+            iconFrame = 0
+            iconTimer = Timer.scheduledTimer(withTimeInterval: 0.18, repeats: true) { [weak self] _ in
+                Task { @MainActor in self?.advanceIcon() }
+            }
+        } else if !active {
+            iconTimer?.invalidate(); iconTimer = nil
+            statusItem?.button?.image = KairoGlyph.statusImage(look.menuMascot)
+        }
+    }
+    private func advanceIcon() {
+        guard let look else { return }
+        iconFrame = (iconFrame + 1) % 28
+        // A short movement followed by a quiet interval keeps the menu bar unobtrusive.
+        let frame = iconFrame < 8 ? iconFrame : 0
+        statusItem?.button?.image = KairoGlyph.statusImage(look.menuMascot, frame: frame)
+    }
     deinit {
+        iconTimer?.invalidate()
+        if let activityDefaultsObserver { NotificationCenter.default.removeObserver(activityDefaultsObserver) }
         if let localMonitor { NSEvent.removeMonitor(localMonitor) }
         if let globalMonitor { NSEvent.removeMonitor(globalMonitor) }
     }
@@ -95,7 +143,7 @@ import QuartzCore
         }
         add("Show Cairo", #selector(showFromMenu), symbol: "macwindow")
         menu.addItem(.separator())
-        for section in [KairoSection.discover, .library, .schedule, .downloads] {
+        for section in [KairoSection.discover, .library, .schedule] {
             add(section.rawValue, #selector(navigateFromMenu(_:)), symbol: section.icon, value: section.rawValue)
         }
         menu.addItem(.separator())

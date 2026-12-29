@@ -71,6 +71,7 @@ struct RelatedAnimePage: View {
     let item: DiscoveryAnime
     let openSeries: (UUID) -> Void
     var embedded = false
+    var scrollMemory: ScrollMemory? = nil
     var openCatalog: ((DiscoveryAnime) -> Void)? = nil
     @State private var previewID = UUID()
     private var series: Series {
@@ -84,21 +85,27 @@ struct RelatedAnimePage: View {
         return result
     }
     var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text("Anime details").font(.headline)
-                Spacer()
-                if let id = store.followedID(item) {
-                    Button("Open in library") { if !embedded { dismiss() }; openSeries(id) }.buttonStyle(GlowButtonStyle())
-                } else {
-                    Button("Add to library", systemImage: "plus") { store.followDiscovery(item) }
-                        .buttonStyle(GlowButtonStyle(prominent: true)).disabled(item.idMal == nil)
+        Group {
+            if embedded {
+                DetailView(series: series, catalog: item, openRelated: openSeries, openCatalog: openCatalog, scrollMemory: scrollMemory)
+            } else {
+                VStack(spacing: 0) {
+                    HStack {
+                        Text("Anime details").font(.headline)
+                        Spacer()
+                        if let id = store.followedID(item) {
+                            Button("Open in library") { dismiss(); openSeries(id) }.buttonStyle(GlowButtonStyle())
+                        } else {
+                            Button("Add to library", systemImage: "plus") { store.followDiscovery(item) }
+                                .buttonStyle(GlowButtonStyle(prominent: true)).disabled(item.idMal == nil)
+                        }
+                        Button("Done") { dismiss() }.buttonStyle(GlowButtonStyle())
+                    }.padding(16)
+                    DetailView(series: series, catalog: item, openRelated: openSeries, openCatalog: openCatalog, scrollMemory: scrollMemory)
                 }
-                if !embedded { Button("Done") { dismiss() }.buttonStyle(GlowButtonStyle()) }
-            }.padding(16)
-            DetailView(series: series, catalog: item, openRelated: openSeries, openCatalog: openCatalog)
+                .frame(minWidth: 760, idealWidth: 1000, minHeight: 550, idealHeight: 760)
+                .background { LibraryBackdrop() }
+            }
         }
-        .frame(minWidth: embedded ? 0 : 760, idealWidth: 1000, minHeight: embedded ? 0 : 550, idealHeight: 760)
-        .background { LibraryBackdrop() }
     }
 }

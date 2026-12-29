@@ -23,6 +23,9 @@ import AppKit
     @Published var error: String?
     @Published var lastCheck: Date?
     @Published var connectionIssue: String?
+    @Published var preparingPlayback = false
+    let playback = PlaybackSession()
+    var inlineQueue: [PlayerItem] = []
     @Published var playerItem: PlayerItem?
     @Published var settings = false
     @Published var adding = false
@@ -152,6 +155,16 @@ import AppKit
             message = found.isEmpty ? "No matching release yet. We’ll keep looking." : "\(found.count) matching releases for episode \(series.nextEpisode)."
             lastCheck = Date()
         } catch { self.error = error.localizedDescription }
+    }
+    func openTransfer(_ release: Release, series: Series) {
+        guard let url = URL(string: release.link), ["magnet", "https", "http"].contains(url.scheme?.lowercased() ?? "") else {
+            error = "This release has no usable transfer link."; return
+        }
+        guard NSWorkspace.shared.open(url) else {
+            error = "No application is registered for this transfer link."; return
+        }
+        if library.recordManualHandoff(release, seriesID: series.id, episode: series.nextEpisode) { save() }
+        message = "Choose the destination in your torrent app, then link the completed video in Cairo."
     }
     func download(_ release: Release, series: Series) async {
         guard !busy, !checking else { return }; busy = true; defer { busy = false }

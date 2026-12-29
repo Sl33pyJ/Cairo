@@ -14,7 +14,7 @@ struct SeriesEditor: View {
             HStack { Image(systemName: "sparkles").foregroundStyle(accent); Text(existing == nil ? "Follow something good." : "Fine-tune your show.").font(.title2.bold()) }
             Form {
                 TextField("Anime name", text: $draft.title)
-                TextField("Nyaa search name", text: $draft.query)
+                TextField("Release search name", text: $draft.query)
                 Text("Use the release’s exact anime title. Include the season in the search name when needed.").font(.caption).foregroundStyle(.secondary)
                 Stepper("Start from episode \(draft.nextEpisode)", value: $draft.nextEpisode, in: 1...9999)
                 Stepper("Already watched: \(draft.watched)", value: $draft.watched, in: 0...9999)
@@ -28,7 +28,7 @@ struct SeriesEditor: View {
                     Text("On hold").tag("onHold")
                 }
                 Text("The number in myanimelist.net/anime/NUMBER/title. Check the season matches. Leave blank for local tracking.").font(.caption).foregroundStyle(.secondary)
-                Toggle("Automatically download new episodes", isOn: $draft.automatic)
+                SettingToggle("Automatically download new episodes", isOn: $draft.automatic)
                 Toggle("Check for new releases", isOn: Binding(get: { draft.notifyReleases != false }, set: { draft.notifyReleases = $0 }))
             }.formStyle(.grouped).scrollContentBackground(.hidden)
             HStack { Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction); Spacer(); Button(existing == nil ? "Follow anime" : "Save changes") {
@@ -47,12 +47,13 @@ struct SeriesEditor: View {
     }
 }
 private enum SettingsPage: String, CaseIterable, Identifiable {
-    case style = "Appearance", motion = "Motion", library = "Library", connections = "Connections", activity = "Activity", window = "Window", about = "About"
+    case style = "Appearance", motion = "Motion", storage = "Storage", library = "Library", connections = "Advanced", activity = "Activity", window = "Window", about = "About"
     var id: String { rawValue }
     var icon: String {
         switch self {
         case .style: "circle.lefthalf.filled"
         case .motion: "waveform.path"
+        case .storage: "internaldrive"
         case .library: "books.vertical"
         case .connections: "point.3.connected.trianglepath.dotted"
         case .activity: "bell.badge"
@@ -64,15 +65,16 @@ private enum SettingsPage: String, CaseIterable, Identifiable {
         switch self {
         case .style: "Color, surfaces and visual character."
         case .motion: "Transitions, feedback and energy use."
+        case .storage: "Manage generated artwork and reduce memory use."
         case .library: "Folders, organization and playback."
-        case .connections: "External services and credentials."
+        case .connections: "Optional integrations, transfers and credentials."
         case .activity: "Release checks and notifications."
         case .window: "Window, sidebar and menu bar behavior."
         case .about: "Version, updates and project information."
         }
     }
 }
-private struct SettingsGroup<Content: View>: View {
+struct SettingsGroup<Content: View>: View {
     let title: String
     @ViewBuilder var content: Content
     init(_ title: String, @ViewBuilder content: () -> Content) {
@@ -80,7 +82,11 @@ private struct SettingsGroup<Content: View>: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(title).font(.system(size: 15, weight: .semibold))
+            HStack {
+                Text(title).font(.system(size: 15, weight: .semibold))
+                Spacer()
+                SettingInfo(title, SettingsHelp.sections[title])
+            }
             content
         }.frame(maxWidth: .infinity, alignment: .leading)
             .padding(18).librarySurface(radius: CairoDesign.Radius.settings)
@@ -89,8 +95,10 @@ private struct SettingsGroup<Content: View>: View {
     }
 }
 struct SettingsView: View {
+    @AppStorage("window.dockVisible") private var dockVisible = true
     var onClose: (() -> Void)? = nil
     var artworkURL: String? = nil
+    var startInStorage = false
     @EnvironmentObject var mode: WindowMode
     @EnvironmentObject var store: Store
     @EnvironmentObject var look: Appearance
@@ -100,7 +108,7 @@ struct SettingsView: View {
     @State private var callback = ""
     @State private var initialPassword = ""
     @State private var status = ""
-    @AppStorage("window.sidebarExpanded") private var sidebarExpanded = true
+    @AppStorage("window.dockLabels") private var sidebarExpanded = false
     @AppStorage("window.recentLibrary") private var recentLibrary = true
     @AppStorage("library.grid.density") private var density = "Comfortable"
     @AppStorage("library.grid.status") private var libraryStatus = "All"
@@ -108,6 +116,7 @@ struct SettingsView: View {
     @ObservedObject private var updates = AppUpdates.shared
     @State private var githubToken = ""
     @State private var localCredentials = Vault.usesLocalStorage
+    @State private var showTransfers = false
     @State private var page: SettingsPage = .style
     var body: some View {
         VStack(spacing: 0) {
@@ -146,18 +155,20 @@ struct SettingsView: View {
                         case .style, .motion:
                             AppearancePanel(embeddedPage: page == .style ? "Style" : "Motion")
                             Button("Reset appearance") {
-                                look.theme = .cinema; look.glass = true; look.clearWindow = false; look.bloom = true; look.resetMotion()
+                                look.dockLayout = .bottom; look.theme = .cinema; look.glass = true; look.clearWindow = false; look.bloom = true; look.resetMotion()
                                 look.grain = true; look.opacity = 0.86; look.cardSurfaces = true; look.glowStrength = 0.65
                             }.buttonStyle(GlowButtonStyle())
+                        case .storage:
+                            CacheSettings()
                         case .library:
                             SettingsGroup("Library view") {
-                                Picker("Poster density", selection: $density) {
+                                SettingPicker("Poster density", selection: $density) {
                                     ForEach(["Compact", "Comfortable", "Large"], id: \.self) { Text($0).tag($0) }
                                 }.pickerStyle(.segmented)
-                                Picker("Status filter", selection: $libraryStatus) {
+                                SettingPicker("Status filter", selection: $libraryStatus) {
                                     ForEach(["All", "Watching", "Completed", "On hold", "Currently airing", "Upcoming", "Finished airing"], id: \.self) { Text($0).tag($0) }
                                 }
-                                Picker("Sort order", selection: $librarySort) {
+                                SettingPicker("Sort order", selection: $librarySort) {
                                     ForEach(["Title", "Recently watched", "New releases"], id: \.self) { Text($0).tag($0) }
                                 }
                             }
@@ -202,6 +213,27 @@ struct SettingsView: View {
                         Text("Background checks never ask for your login password. Unlock once here if saved Keychain credentials are unavailable.")
                             .font(.caption).foregroundStyle(look.style.muted)
                     }
+                    SettingsGroup("MyAnimeList · sync only after you mark watched") {
+                        Text("Create a MAL API application with app type Other and redirect URL aniflow://oauth. Paste its client ID here, then connect. Credentials are stored in macOS Keychain.").font(.caption).foregroundStyle(.secondary)
+                        Link("Open MAL API configuration", destination: URL(string: "https://myanimelist.net/apiconfig")!)
+                        TextField("MAL client ID", text: $store.library.preferences.clientID)
+                        HStack {
+                            Button("Connect MyAnimeList") { store.authorizeMAL() }
+                            Text(Vault.cached("mal-access").isEmpty ? "Not connected" : "Connected").font(.caption).foregroundStyle(.secondary)
+                        }
+                        Text("If the browser doesn’t return to AniFlow, paste the complete redirect URL below.").font(.caption).foregroundStyle(.secondary)
+                        TextField("aniflow://oauth?code=…&state=…", text: $callback)
+                        Button("Finish connection") { if let url = URL(string: callback) { Task { await store.callback(url) } } }.disabled(callback.isEmpty)
+                    }
+
+                    DisclosureGroup("Torrent and transfer options") {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("Other torrent apps can open magnet links through the system default handler. Select the destination in that app and link completed files in Cairo.")
+                                .font(.caption).foregroundStyle(.secondary)
+                    SettingsGroup("Transfers") {
+                        Text("Optional transfer tools for files you are authorized to use.").font(.caption).foregroundStyle(look.style.muted)
+                        Button("View transfers…") { showTransfers = true }
+                    }
                     SettingsGroup("qBittorrent") {
                         Text("In qBittorrent → Settings → Web UI, enable the Web User Interface. Use its address and credentials below.").font(.caption).foregroundStyle(.secondary)
                         HStack {
@@ -232,17 +264,8 @@ struct SettingsView: View {
                             catch { status = error.localizedDescription }
                         }
                     }
-                    SettingsGroup("MyAnimeList · sync only after you mark watched") {
-                        Text("Create a MAL API application with app type Other and redirect URL aniflow://oauth. Paste its client ID here, then connect. Credentials are stored in macOS Keychain.").font(.caption).foregroundStyle(.secondary)
-                        Link("Open MAL API configuration", destination: URL(string: "https://myanimelist.net/apiconfig")!)
-                        TextField("MAL client ID", text: $store.library.preferences.clientID)
-                        HStack {
-                            Button("Connect MyAnimeList") { store.authorizeMAL() }
-                            Text(Vault.get("mal-access").isEmpty ? "Not connected" : "Connected").font(.caption).foregroundStyle(.secondary)
-                        }
-                        Text("If the browser doesn’t return to AniFlow, paste the complete redirect URL below.").font(.caption).foregroundStyle(.secondary)
-                        TextField("aniflow://oauth?code=…&state=…", text: $callback)
-                        Button("Finish connection") { if let url = URL(string: callback) { Task { await store.callback(url) } } }.disabled(callback.isEmpty)
+
+                        }.padding(.top, 8)
                     }
 
                         case .about:
@@ -256,11 +279,11 @@ struct SettingsView: View {
                                 }
                             }
                             SettingsGroup("App updates") {
-                                Toggle("Check automatically while Cairo is open", isOn: $updates.enabled)
-                                Picker("Check every", selection: $updates.intervalHours) {
+                                SettingToggle("Check automatically while Cairo is open", isOn: $updates.enabled)
+                                SettingPicker("Check every", selection: $updates.intervalHours) {
                                     ForEach([1, 3, 6, 12, 24, 72, 168], id: \.self) { Text("\($0) hours").tag($0) }
                                 }.disabled(!updates.enabled)
-                                Toggle("Include preview releases", isOn: $updates.previews)
+                                SettingToggle("Include preview releases", isOn: $updates.previews)
                                 Button("Check for updates now") { Task { await updates.check() } }.disabled(updates.checking)
                                 Text(updates.checking ? "Checking GitHub…" : updates.message).font(.caption).foregroundStyle(look.style.muted)
                                 if let release = updates.available { Link("View release", destination: release.html_url) }
@@ -284,9 +307,11 @@ struct SettingsView: View {
                                     Button("Open Login Items settings") { SMAppService.openSystemSettingsLoginItems() }
                                 }
                             }
-                            SettingsGroup("Sidebar") {
-                                Toggle("Show sidebar labels", isOn: $sidebarExpanded)
-                                Toggle("Show Continue Watching", isOn: $recentLibrary)
+                            SettingsGroup("Navigation") {
+                                SettingToggle("Show navigation dock", isOn: $dockVisible)
+                                SettingToggle("Show dock labels", isOn: $sidebarExpanded)
+                                Text("The left rail and corner dock use icons with accessible labels.").font(.caption).foregroundStyle(.secondary)
+                                SettingToggle("Show Continue Watching", isOn: $recentLibrary)
                             }
                     SettingsGroup("Window behavior") {
                         KeepRunningSetting()
@@ -317,8 +342,20 @@ struct SettingsView: View {
             .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             .overlay { LiquidRim(radius: CairoDesign.Radius.window) }
             .preferredColorScheme(look.style.scheme).tint(accent)
+            .sheet(isPresented: $showTransfers) {
+                VStack(alignment: .leading) {
+                    HStack { Text("Transfers").font(.title2.bold()); Spacer(); Button("Done") { showTransfers = false } }
+                    DownloadsView()
+                }.padding(24).frame(width: 720, height: 520)
+            }
             .onExitCommand { close() }
-            .onAppear { password = Vault.get("qbit-password"); initialPassword = password; githubToken = Vault.get("github-release-read") }
+            .onAppear { if startInStorage { page = .storage } }
+            .task {
+                let savedPassword = await Vault.getAsync("qbit-password")
+                let savedToken = await Vault.getAsync("github-release-read")
+                _ = await Vault.getAsync("mal-access")
+                password = savedPassword; initialPassword = savedPassword; githubToken = savedToken
+            }
     }
     private func close() {
         if let onClose { onClose() } else { dismiss() }
@@ -330,7 +367,7 @@ struct SettingsView: View {
 private struct KeepRunningSetting: View {
     @AppStorage("window.keepRunning") private var keepRunning = true
     var body: some View {
-        Toggle("Keep running when closing to menu bar", isOn: $keepRunning)
+        SettingToggle("Keep running when closing to menu bar", isOn: $keepRunning)
     }
 }
 
@@ -338,7 +375,7 @@ private struct KeepRunningSetting: View {
 private struct MagneticControlsSetting: View {
     @AppStorage("controls.magnetic") private var magnetic = true
     var body: some View {
-        Toggle("Magnetic switches", isOn: $magnetic)
+        SettingToggle("Magnetic switches", isOn: $magnetic)
         Text("Switches snap with a spring and alignment feedback where supported.")
             .font(.caption).foregroundStyle(.secondary)
     }

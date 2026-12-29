@@ -7,12 +7,11 @@ struct SetupGuide: View {
     @Environment(\.dismiss) private var dismiss
     @State private var page = 0
     @State private var notice = ""
-    private let pages = ["Welcome", "Library", "Connections", "Privacy"]
+    private let pages = ["Welcome", "Library", "Advanced", "Privacy"]
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
             HStack {
-                Image(systemName: "play.square.stack.fill").font(.system(size: 34)).foregroundStyle(look.style.accent)
-                    .shadow(color: look.style.accent.opacity(0.55), radius: 12)
+                KairoMark(color: look.style.accent).frame(width: 38, height: 38)
                 VStack(alignment: .leading) {
                     Text("Cairo setup").font(.title.bold())
                     Text("Step \(page + 1) of \(pages.count) · \(pages[page])").font(.caption).foregroundStyle(.secondary)
@@ -40,12 +39,12 @@ struct SetupGuide: View {
                         Text("Use Discover to search by title or genre and press + to follow a show. Existing libraries remain on this Mac.")
                     case 2:
                         Text("Optional connections").font(.title.bold())
-                        Text("Local playback works without a download client. For your own authorized torrent files, connect qBittorrent’s Web UI in Connections & settings. Enable its Web UI in qBittorrent, then enter its address and credentials in Cairo.")
+                        Text("Local playback works without a download client. For your own authorized torrent files, connect qBittorrent’s Web UI in Advanced settings. Enable its Web UI in qBittorrent, then enter its address and credentials in Cairo.")
                         Text("Link a local video from an episode’s detail page. IINA can play MKV and other formats externally. For existing IINA sessions, see the playback tracking instructions in Settings. Connect MyAnimeList to sync after you explicitly mark episodes watched.")
                         Button("Open connection settings") { dismiss(); store.settings = true }.buttonStyle(GlowButtonStyle())
                     default:
                         Text("Your data stays yours").font(.title.bold())
-                        Text("Library records and playback positions are stored locally. Credentials are stored in macOS Keychain. Discovery and metadata requests contact AniList and MyAnimeList services. Optional release checks contact Nyaa when enabled.")
+                        Text("Library records and playback positions are stored locally. Credentials are stored in macOS Keychain. Discovery and metadata requests contact AniList and MyAnimeList services. Optional release checks contact the configured release service when enabled.")
                         Text("Buy or stream anime through licensed services and support the creators. Cairo does not grant rights to any media.")
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(18).librarySurface()

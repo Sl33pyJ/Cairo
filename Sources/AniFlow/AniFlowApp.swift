@@ -6,9 +6,10 @@ import AppKit
     let look = Appearance(defaults: Store.isDesignDemo ? UserDefaults(suiteName: "CairoDesignDemo")! : .standard)
     let mode = WindowMode()
     private var demoWindow: NSWindow?
+    static var inspectionWindow: Bool { Bundle.main.object(forInfoDictionaryKey: "CairoInspectionWindow") as? Bool == true }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        if Store.isDesignDemo {
+        if Store.isDesignDemo || Self.inspectionWindow {
             NSApp.setActivationPolicy(.regular)
             let root = MainWindowRoot().environmentObject(store).environmentObject(look).environmentObject(mode)
                 .preferredColorScheme(look.style.scheme).tint(look.style.accent)
@@ -23,6 +24,7 @@ import AppKit
             return
         }
         NSApp.setActivationPolicy(.accessory)
+        Task.detached(priority: .utility) { _ = StartupCleanup.run() }
         mode.configure(store: store, look: look)
         AppUpdates.shared.start()
     }
@@ -38,16 +40,32 @@ import AppKit
 
 @main struct AniFlowApp {
     @MainActor static func main() {
+        // A separately launched copy replaces the previous instance gracefully.
+        // Finder reopening the same process continues to use the normal reopen handler.
+        if !Store.isDesignDemo && !CairoDelegate.inspectionWindow,
+           let identifier = Bundle.main.bundleIdentifier {
+            let previous = NSRunningApplication.runningApplications(withBundleIdentifier: identifier)
+                .filter { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier }
+            for instance in previous where !instance.isTerminated { _ = instance.terminate() }
+            let deadline = Date().addingTimeInterval(3)
+            while previous.contains(where: { !$0.isTerminated }) && Date() < deadline {
+                RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+            }
+            if let remaining = previous.first(where: { !$0.isTerminated }) {
+                remaining.activate(options: [])
+                return
+            }
+        }
         let app = NSApplication.shared
         let delegate = CairoDelegate()
         app.delegate = delegate
-        app.setActivationPolicy(Store.isDesignDemo ? .regular : .accessory)
+        app.setActivationPolicy(Store.isDesignDemo || CairoDelegate.inspectionWindow ? .regular : .accessory)
         withExtendedLifetime(delegate) { app.run() }
     }
 }
 
 enum KairoSection: String, CaseIterable {
-    case discover = "Discover", library = "Library", schedule = "Schedule", downloads = "Downloads", detail = "Series"
+    case discover = "Anime", library = "Library", schedule = "Schedule", downloads = "Downloads", detail = "Series"
     var icon: String {
         switch self {
         case .discover: "sparkle.magnifyingglass"
@@ -59,11 +77,13 @@ enum KairoSection: String, CaseIterable {
     }
 }
 
-private struct PageRoute: Identifiable {
+@MainActor private struct PageRoute: Identifiable {
     let id = UUID()
     let section: KairoSection
     var seriesID: UUID? = nil
     var catalog: DiscoveryAnime? = nil
+    var scroll = ScrollMemory()
+    var animeBrowse = AnimeBrowseState()
 }
 
 struct MainView: View {
@@ -71,72 +91,41 @@ struct MainView: View {
     @StateObject private var discovery = DiscoveryStore()
     @State private var pages = [PageRoute(section: .discover)]
     @State private var pageIndex = 0
+    @State private var animateEntrance = false
+    @State private var searchExpanded = false
+    @State private var globalQuery = ""
+    @State private var animeMatches: [DiscoveryAnime] = []
+    @State private var searching = false
+    @State private var searchFailed = false
+    @FocusState private var searchFocused: Bool
     private var section: KairoSection { pages[pageIndex].section }
-    @Namespace private var sidebarPill
-    @AppStorage("window.sidebarExpanded") private var sidebarVisible = true
+    @AppStorage("window.dockLabels") private var dockLabels = false
+    @AppStorage("window.dockVisible") private var dockVisible = true
     @AppStorage("window.recentLibrary") private var recentLibrary = true
     @State private var setupOpen = false
     @State private var cleanupOpen = false
+    @State private var showStorage = false
+    @StateObject private var cache = CacheMonitor.shared
     @EnvironmentObject var store: Store
     @EnvironmentObject var look: Appearance
     @EnvironmentObject var mode: WindowMode
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
-        HStack(spacing: 0) {
-            Group {
-                if sidebarVisible { sidebar.frame(width: 218) }
-                else { compactSidebar.frame(width: 62) }
-            }
-            .transition(.opacity)
-            VStack(spacing: 0) {
-                HStack(spacing: 12) {
-                    Button { withAnimation(look.sidebarAnimationIfAllowed(reduced: reduceMotion)) { sidebarVisible.toggle() } } label: { Image(systemName: "sidebar.left") }
-                        .buttonStyle(GlowButtonStyle(compact: true)).help("Show or hide sidebar")
-                    Button { moveHistory(-1) } label: { Image(systemName: "chevron.left") }
-                        .buttonStyle(GlowButtonStyle(compact: true)).disabled(pageIndex == 0).keyboardShortcut(.leftArrow, modifiers: .command).help("Back")
-                    Button { moveHistory(1) } label: { Image(systemName: "chevron.right") }
-                        .buttonStyle(GlowButtonStyle(compact: true)).disabled(pageIndex + 1 >= pages.count).keyboardShortcut(.rightArrow, modifiers: .command).help("Forward")
-                    if !menuBarContent { menuBarSwitch }
-                    Text(section == .detail ? "Library / Series" : section.rawValue)
-                        .font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
-                    Spacer()
-                    if menuBarContent {
-                        Button { mode.closeToMenu() } label: { Image(systemName: "chevron.up") }
-                            .buttonStyle(GlowButtonStyle(compact: true)).help("Close to menu bar")
-                    }
-                    if !menuBarContent {
-                        Button { NSApp.keyWindow?.toggleFullScreen(nil) } label: { Image(systemName: "arrow.up.left.and.arrow.down.right") }
-                            .buttonStyle(GlowButtonStyle(compact: true)).help("Toggle full screen")
-                    }
-                    Menu {
-                        Button("Follow anime…") { store.adding = true }
-                        Button("Appearance…") { store.settings = true }
-                        Button("Setup guide…") { setupOpen = true }
-                        Button("Episode cleanup…") { cleanupOpen = true }
-                        Divider()
-                        Button("Connections & settings…") { store.settings = true }
-                    } label: { Image(systemName: "ellipsis.circle") }
-                        .menuStyle(.borderlessButton).fixedSize().help("More actions")
-                }.padding(.horizontal, 22).padding(.top, 14).padding(.bottom, 10)
-                ZStack {
-                    ForEach(Array(pages.enumerated()), id: \.element.id) { index, page in
-                        pageView(page, active: index == pageIndex)
-                            .offset(y: index == pageIndex ? 0 : 7)
-                            .animation(look.motionAllowed && !reduceMotion ? .spring(response: 0.34, dampingFraction: 0.88) : nil, value: pageIndex)
-                            .opacity(index == pageIndex ? 1 : 0)
-                            .allowsHitTesting(index == pageIndex)
-                            .accessibilityHidden(index != pageIndex)
-                    }
-                }.frame(maxWidth: .infinity, maxHeight: .infinity)
-                if store.busy || store.connectionIssue != nil {
+        VStack(spacing: 0) {
+                dockPage
+                if store.busy || store.preparingPlayback {
                     HStack {
-                        if store.busy { ProgressView().controlSize(.small) }
-                        Text(store.message).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        ProgressView().controlSize(.small)
+                        Text(store.preparingPlayback ? "Preparing inline playback…" : store.message).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                         Spacer()
-                        if store.connectionIssue != nil { Button("Connection settings") { store.settings = true }.font(.caption) }
                     }.padding(10).background(look.style.foreground.opacity(0.035))
                 }
-            }
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if !isDetailPage { toolbar.padding(.horizontal, 14).padding(.top, 8).padding(.bottom, 6) }
+        }
+        .overlay(alignment: .top) {
+            if isDetailPage { toolbar.padding(.horizontal, 14).padding(.top, 10) }
         }
         .allowsHitTesting(!store.settings)
         .accessibilityHidden(store.settings)
@@ -144,10 +133,9 @@ struct MainView: View {
         .toggleStyle(MagneticSwitchStyle())
         .background {
             ZStack {
-                LibraryBackdrop(animated: true)
-                if section == .detail, let series = store.current, look.artworkBackdrop {
-                    SeriesAtmosphere(url: series.bannerURL ?? series.artworkURL)
-                }
+                LibraryBackdrop(animated: look.motionStyle == "Cinematic")
+                // Keep the palette stable across routes. Artwork remains in the hero and settings.
+
             }
         }
         .overlay {
@@ -155,8 +143,8 @@ struct MainView: View {
                 GeometryReader { geo in
                     ZStack {
                         Color.black.opacity(0.20 * look.opacity).ignoresSafeArea()
-                            .onTapGesture { store.settings = false }
-                        SettingsView(onClose: { store.settings = false }, artworkURL: section == .detail ? (store.current?.bannerURL ?? store.current?.artworkURL) : nil)
+                            .onTapGesture { store.settings = false; showStorage = false }
+                        SettingsView(onClose: { store.settings = false; showStorage = false }, artworkURL: section == .detail ? (store.current?.bannerURL ?? store.current?.artworkURL) : nil, startInStorage: showStorage)
                             .frame(width: min(820, geo.size.width - 32), height: min(680, geo.size.height - 32))
                             .shadow(color: .black.opacity(0.28), radius: 32, y: 12)
                     }.frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -171,6 +159,13 @@ struct MainView: View {
         .sheet(isPresented: $setupOpen) { SetupGuide() }
         .sheet(isPresented: $cleanupOpen) { CleanupView() }
         .sheet(isPresented: $store.adding) { SeriesEditor() }
+        .task {
+            guard !Store.isDesignDemo else { return }
+            while !Task.isCancelled {
+                await cache.refresh()
+                do { try await Task.sleep(nanoseconds: 60_000_000_000) } catch { break }
+            }
+        }
         .onAppear {
             if Store.isDesignDemo {
                 NSApp.setActivationPolicy(.regular)
@@ -199,6 +194,180 @@ struct MainView: View {
             Button("Connection settings") { store.error = nil; store.settings = true }
         } message: { Text(store.error ?? "") }
     }
+    private var isDetailPage: Bool { section == .detail }
+    private var toolbar: some View {
+        HStack(spacing: 8) {
+            KairoMark(color: look.style.accent)
+                .frame(width: 26, height: 26)
+                .padding(8)
+                .modifier(FloatingToolbarSurface())
+                .accessibilityLabel("Cairo")
+            if pageIndex > 0 || pageIndex + 1 < pages.count {
+                HStack(spacing: 4) {
+                    if pageIndex > 0 {
+                        Button { closeSearch(); moveHistory(-1) } label: { Image(systemName: "chevron.left") }
+                            .buttonStyle(HistoryGlyphStyle()).keyboardShortcut(.leftArrow, modifiers: .command).help("Back")
+                    }
+                    if pageIndex + 1 < pages.count {
+                        Button { closeSearch(); moveHistory(1) } label: { Image(systemName: "chevron.right") }
+                            .buttonStyle(HistoryGlyphStyle()).keyboardShortcut(.rightArrow, modifiers: .command).help("Forward")
+                    }
+                }
+            }
+            Spacer(minLength: 4)
+            searchControl
+            Menu {
+                if menuBarContent {
+                    Button("Close to menu bar") { mode.closeToMenu() }
+                } else {
+                    Button("Toggle full screen") { NSApp.keyWindow?.toggleFullScreen(nil) }
+                }
+                Button("Follow anime…") { store.adding = true }
+                Button("Appearance…") { store.settings = true }
+                Button("Setup guide…") { setupOpen = true }
+                Button("Episode cleanup…") { cleanupOpen = true }
+                if cache.needsAttention {
+                    Button("Review cache storage…") { showStorage = true; store.settings = true }
+                }
+                if recentLibrary && !continuing.isEmpty {
+                    Menu("Continue watching") {
+                        ForEach(continuing, id: \.series.id) { entry in
+                            Button(entry.series.title + " · Episode " + String(entry.episode.number)) {
+                                openSeries(entry.series.id)
+                                store.playPreferred(entry.episode, series: entry.series)
+                            }
+                        }
+                    }
+                }
+                Divider()
+                Button("Settings…") { store.settings = true }
+            } label: { Image(systemName: "ellipsis.circle") }
+                .menuStyle(.borderlessButton).fixedSize().help("More actions")
+                .padding(8).modifier(FloatingToolbarSurface())
+            SupportCoffeeButton()
+        }
+        .overlay(alignment: .topTrailing) {
+            if searchExpanded && !globalQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                searchResults
+                    .padding(.top, 52)
+                    .padding(.trailing, 48)
+                    .zIndex(10)
+            }
+        }
+        .task(id: searchExpanded ? globalQuery : "") {
+            let query = globalQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard searchExpanded, !query.isEmpty else { return }
+            searching = true
+            searchFailed = false
+            animeMatches = []
+            do {
+                try await Task.sleep(nanoseconds: 300_000_000)
+                async let anime = store.api.discovery(search: query)
+                let a = try? await anime
+                guard !Task.isCancelled else { return }
+                animeMatches = a ?? []
+                searchFailed = a == nil
+                searching = false
+            } catch { }
+        }
+        .onExitCommand { if searchExpanded { closeSearch() } }
+    }
+    private var searchControl: some View {
+        HStack(spacing: 6) {
+            if searchExpanded {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("", text: $globalQuery, prompt: Text("Search anime").foregroundStyle(.white.opacity(0.75)))
+                    .textFieldStyle(.plain)
+                    .foregroundStyle(.white)
+                    .environment(\.colorScheme, .dark)
+                    .focused($searchFocused)
+                    .frame(width: 180)
+            }
+            Button {
+                if searchExpanded { closeSearch() }
+                else {
+                    searchExpanded = true
+                    DispatchQueue.main.async { searchFocused = true }
+                }
+            } label: {
+                Image(systemName: searchExpanded ? "xmark" : "magnifyingglass")
+                    .frame(width: 22, height: 22)
+            }
+            .buttonStyle(.plain)
+            .help(searchExpanded ? "Close search" : "Search anime")
+            .accessibilityLabel(searchExpanded ? "Close search" : "Search")
+        }
+        .padding(.horizontal, 10).padding(.vertical, 7)
+        .modifier(FloatingToolbarSurface())
+        .background { if searchExpanded { Capsule().fill(Color(white: 0.16)) } }
+    }
+    private func closeSearch() {
+        searchExpanded = false
+        searchFocused = false
+        globalQuery = ""
+        searching = false
+    }
+    private var searchResults: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 8) {
+                if searching {
+                    ProgressView().controlSize(.small)
+                } else if animeMatches.isEmpty {
+                    Text(searchFailed ? "Search unavailable. Try again." : "No results found.")
+                        .foregroundStyle(.secondary)
+                }
+                if !animeMatches.isEmpty {
+                    Text("Anime").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    ForEach(Array(animeMatches.prefix(6))) { item in
+                        Button { closeSearch(); openCatalog(item) } label: {
+                            Text(item.name).frame(maxWidth: .infinity, alignment: .leading)
+                        }.buttonStyle(QuietControlStyle())
+                    }
+                }
+            }.padding(12)
+        }
+        .frame(width: 320, height: 260)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+        .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(look.style.accent.opacity(0.25), lineWidth: 0.8) }
+        .shadow(color: .black.opacity(0.25), radius: 12, y: 5)
+    }
+
+    private var dockSelection: KairoSection {
+        switch section {
+        case .detail: pages[pageIndex].catalog == nil ? .library : .discover
+        default: section
+        }
+    }
+
+    private var dockPage: some View {
+        GeometryReader { geometry in
+            let narrow = geometry.size.width < 760
+            let layout = look.dockLayout
+            let rail = dockVisible && (layout == .rail || (layout == .adaptive && narrow))
+            let top = dockVisible && layout == .top
+            let alignment: Alignment = rail ? .leading : top ? .top : layout == .corner ? .bottomTrailing : .bottom
+            ZStack {
+                pageView(pages[pageIndex], active: true)
+                    .modifier(PageArrival(animation: animateEntrance ? motionAnimation : nil))
+                    .id(pages[pageIndex].id)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .clipped()
+            .animation(nil, value: pages[pageIndex].id)
+            .overlay(alignment: .bottomTrailing) {
+                MiniPlaybackBar(session: store.playback, onClose: { store.playerItem = nil })
+                    .padding(.trailing, 16).padding(.bottom, dockVisible ? 68 : 14)
+            }
+            .overlay(alignment: alignment) {
+                if dockVisible {
+                    CairoDock(layout: layout, narrow: narrow, showLabels: dockLabels, selected: dockSelection,
+                              navigate: { navigate($0) }, settings: { store.settings = true })
+                        .padding(12)
+                }
+            }
+        }
+    }
+
     private var motionAnimation: Animation? {
         !reduceMotion ? look.pageAnimation : nil
     }
@@ -206,25 +375,6 @@ struct MainView: View {
         guard motionAnimation != nil else { return .identity }
         let distance: CGFloat = look.motionStyle == "Cinematic" ? 9 : 4
         return .opacity.combined(with: .offset(y: distance))
-    }
-    private var compactSidebar: some View {
-        VStack(spacing: 8) {
-            KairoMark(color: look.style.accent).frame(width: 34, height: 34)
-                .padding(.top, 35).padding(.bottom, 20)
-            ForEach([KairoSection.discover, .library, .schedule, .downloads], id: \.self) { item in
-                Button {
-                    navigate(item)
-                } label: {
-                    RailIcon(icon: item.icon, selected: section == item || (section == .detail && item == .library))
-                }.buttonStyle(.plain).help(item.rawValue)
-            }
-            Spacer()
-            Button { store.settings = true } label: { RailIcon(icon: "paintpalette", selected: false) }
-                .buttonStyle(.plain).help("Appearance")
-            Button { store.settings = true } label: { RailIcon(icon: "gearshape", selected: store.settings) }
-                .buttonStyle(.plain).help("Settings")
-        }.padding(.bottom, 18).frame(maxHeight: .infinity, alignment: .top)
-            .background(look.style.foreground.opacity(0.018))
     }
     private var menuBarSwitch: some View {
         Button {
@@ -249,35 +399,50 @@ struct MainView: View {
     @ViewBuilder private func pageView(_ page: PageRoute, active: Bool) -> some View {
         switch page.section {
         case .discover:
-            DiscoveryHome(discovery: discovery, openSeries: openSeries, openCatalog: openCatalog)
+            DiscoveryHome(discovery: discovery, browseState: page.animeBrowse, scrollMemory: page.scroll, openSeries: openSeries, openCatalog: openCatalog)
+
         case .library:
-            PosterLibrary { openSeries($0) }
+            AnimePosterLibrary(openSeries: openSeries)
         case .schedule:
             ScheduleBoard(discovery: discovery, openSeries: openSeries, openCatalog: openCatalog)
         case .downloads:
             DownloadsView()
         case .detail:
             if let item = page.catalog {
-                RelatedAnimePage(item: item, openSeries: openSeries, embedded: true, openCatalog: openCatalog)
+                RelatedAnimePage(item: item, openSeries: openSeries, embedded: true, scrollMemory: page.scroll, openCatalog: openCatalog)
             } else if let series = store.library.series.first(where: { $0.id == page.seriesID }) {
-                DetailView(series: series, openRelated: openSeries, openCatalog: openCatalog, active: active)
+                DetailView(series: series, openRelated: openSeries, openCatalog: openCatalog, active: active, scrollMemory: page.scroll)
             } else {
-                PosterLibrary { openSeries($0) }
+                AnimePosterLibrary(openSeries: openSeries)
             }
         }
     }
     private func navigate(_ section: KairoSection, seriesID: UUID? = nil, catalog: DiscoveryAnime? = nil) {
         let current = pages[pageIndex]
         if current.section == section && current.seriesID == seriesID && current.catalog?.id == catalog?.id { return }
+        var route = PageRoute(section: section, seriesID: seriesID, catalog: catalog)
+        if section == .discover,
+           let previous = pages.last(where: { $0.section == section }) {
+            route.scroll = previous.scroll
+            route.animeBrowse = previous.animeBrowse
+        }
         if pageIndex + 1 < pages.count { pages.removeSubrange((pageIndex + 1)..<pages.count) }
-        pages.append(PageRoute(section: section, seriesID: seriesID, catalog: catalog))
+        pages.append(route)
+        animateEntrance = true
         pageIndex = pages.count - 1
         if let seriesID { store.selected = seriesID; store.releases = [] }
     }
-    private func moveHistory(_ delta: Int) {
+    private func moveHistory(_ delta: Int, fallback: KairoSection? = nil) {
         let next = pageIndex + delta
-        guard pages.indices.contains(next) else { return }
-        pageIndex = next
+        guard pages.indices.contains(next) else {
+            if let fallback { navigate(fallback) }
+            return
+        }
+        // History changes are immediate. Avoid cross-fading two artwork-heavy pages.
+        animateEntrance = false
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { pageIndex = next }
         if let id = pages[next].seriesID { store.selected = id; store.releases = [] }
     }
     private func openSeries(_ id: UUID) { navigate(.detail, seriesID: id) }
@@ -295,143 +460,36 @@ struct MainView: View {
             return (series, episode)
         }.sorted { ($0.episode.playback?.updated ?? .distantPast) > ($1.episode.playback?.updated ?? .distantPast) }
     }
-    private var sidebar: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 10) {
-                KairoMark(color: look.style.accent).frame(width: 38, height: 38)
-                CairoWordmark()
-            }.padding(.horizontal, 20).padding(.top, 35).padding(.bottom, 27)
-            Text("BROWSE").font(CairoDesign.TypeStyle.section).tracking(1.3)
-                .foregroundStyle(.secondary).padding(.horizontal, 20).padding(.bottom, 10)
-            ForEach([KairoSection.discover, .library, .schedule, .downloads], id: \.self) { item in
-                Button { navigate(item) } label: {
-                    SidebarLabel(item: item, selected: section == item || (section == .detail && item == .library),
-                                 count: item == .downloads ? store.torrents.count : 0, namespace: sidebarPill)
-                }.buttonStyle(.plain).padding(.horizontal, 10).padding(.bottom, 3)
-            }
-            if recentLibrary && !continuing.isEmpty {
-                Rectangle().fill(look.style.foreground.opacity(0.08)).frame(height: 1).padding(.vertical, 18).padding(.horizontal, 18)
-                Text("CONTINUE WATCHING").font(CairoDesign.TypeStyle.section).tracking(1.3).foregroundStyle(.secondary)
-                    .padding(.horizontal, 20).padding(.bottom, 10)
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 7) {
-                        ForEach(continuing, id: \.series.id) { entry in
-                            Button {
-                                openSeries(entry.series.id)
-                                store.playPreferred(entry.episode, series: entry.series)
-                            } label: {
-                                HStack(spacing: 9) {
-                                    LocalPoster(series: entry.series).frame(width: 29, height: 41).clipShape(RoundedRectangle(cornerRadius: 5))
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        Text(entry.series.title).font(.system(size: 12, weight: .medium)).lineLimit(2)
-                                        Text("Episode \(entry.episode.number)").font(.system(size: 10)).foregroundStyle(.secondary)
-                                    }
-                                    Spacer(minLength: 0)
-                                }.padding(.horizontal, 8).padding(.vertical, 4)
-                            }.buttonStyle(.plain)
-                        }
-                    }.padding(.horizontal, 12)
-                }.scrollIndicators(.hidden)
-            } else { Spacer() }
-            Spacer(minLength: 8)
-            VStack(alignment: .leading, spacing: 12) {
-                Button { store.settings = true } label: { Label("Appearance", systemImage: "paintpalette") }
-                Button { store.settings = true } label: { Label("Settings", systemImage: "gearshape") }
-                Menu {
-                    Button("Follow anime…") { store.adding = true }
-                    Button("Setup guide…") { setupOpen = true }
-                    Button("Episode cleanup…") { cleanupOpen = true }
-                    Link("Support on Ko-fi", destination: URL(string: "https://ko-fi.com/sl33pyt0ast")!)
-                } label: { Label("More", systemImage: "ellipsis.circle") }
-                    .menuStyle(.borderlessButton)
-            }.font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
-                .buttonStyle(.plain).padding(20)
-        }.frame(maxHeight: .infinity, alignment: .top)
-            .background(look.style.foreground.opacity(0.012))
-    }
+
 }
 
 struct KairoMark: View {
     let color: Color
     var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(color.opacity(0.13))
-            KairoGlyph()
-                .fill(LinearGradient(colors: [.white, color, color.opacity(0.72)], startPoint: .topLeading, endPoint: .bottomTrailing), style: FillStyle(eoFill: true))
-                .padding(2)
-                .shadow(color: color.opacity(0.65), radius: 5)
-        }.accessibilityHidden(true)
+        KairoGlyph(mascot: .toast)
+            .fill(color)
+            .padding(1)
+            .accessibilityHidden(true)
     }
 }
 
-
-private struct SidebarLabel: View {
-    @EnvironmentObject var look: Appearance
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    let item: KairoSection
-    let selected: Bool
-    let count: Int
-    let namespace: Namespace.ID
-    @State private var hovered = false
-    private var animation: Animation? {
-        look.motionAllowed && look.animateSidebar && !reduceMotion ? look.sidebarAnimation : nil
+struct QuietControlStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        QuietControl(configuration: configuration)
     }
-    var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: item.icon).frame(width: 18)
-            Text(item.rawValue)
-                .shadow(color: look.style.highlight.opacity(hovered && look.bloom ? 0.85 : 0), radius: 5)
-            Spacer()
-            if count > 0 { Text("\(count)").font(.caption.monospacedDigit()).foregroundStyle(.secondary) }
+    private struct QuietControl: View {
+        let configuration: ButtonStyleConfiguration
+        @EnvironmentObject private var look: Appearance
+        @State private var hovered = false
+        var body: some View {
+            configuration.label
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(hovered ? look.style.foreground : look.style.foreground.opacity(0.66))
+                .padding(.horizontal, 7).padding(.vertical, 6)
+                .background(look.style.foreground.opacity(configuration.isPressed ? 0.12 : hovered ? 0.055 : 0), in: RoundedRectangle(cornerRadius: 7))
+                .shadow(color: look.style.accent.opacity(hovered && look.bloom ? 0.32 : 0), radius: 7)
+                .contentShape(Rectangle())
+                .onHover { hovered = $0 }
         }
-        .font(.system(size: 13, weight: selected ? .semibold : .medium))
-        .padding(.horizontal, 13).padding(.vertical, 11)
-        .background {
-            if selected {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(look.style.selectedSurface)
-                    .overlay { RoundedRectangle(cornerRadius: CairoDesign.Radius.control, style: .continuous).strokeBorder(look.style.selectionEdge, lineWidth: 1) }
-                    .matchedGeometryEffect(id: "sidebar selection", in: namespace)
-            }
-        }
-        .contentShape(Rectangle())
-        .animation(animation, value: selected)
-        .animation(!reduceMotion && look.animateSidebar ? look.controlAnimation : nil, value: hovered)
-        .onHover { hovered = $0 }
-    }
-}
-
-private struct TextGlowLabel: View {
-    @EnvironmentObject var look: Appearance
-    @Environment(\.accessibilityReduceMotion) private var reduced
-    @State private var hovered = false
-    let text: String
-    let size: CGFloat
-    var body: some View {
-        Text(text).font(.system(size: size, weight: .medium))
-            .shadow(color: look.style.highlight.opacity(hovered && look.bloom ? 0.8 : 0), radius: 5)
-            .animation(!reduced ? look.controlAnimation : nil, value: hovered)
-            .onHover { hovered = $0 }
-    }
-}
-
-
-private struct RailIcon: View {
-    @EnvironmentObject var look: Appearance
-    @State private var hovering = false
-    let icon: String
-    let selected: Bool
-    var body: some View {
-        Image(systemName: icon)
-            .font(.system(size: 17, weight: .medium))
-            .foregroundStyle(look.style.foreground.opacity(selected || hovering ? 1 : 0.62))
-            .shadow(color: look.style.highlight.opacity(hovering && look.bloom ? look.glowStrength * 0.6 : 0), radius: 5)
-            .frame(width: 42, height: 38)
-            .background(look.style.foreground.opacity(selected ? 0.19 : 0), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-            .contentShape(Rectangle())
-            .animation(look.controlAnimation, value: hovering)
-            .animation(look.sidebarAnimation, value: selected)
-            .onHover { hovering = $0 }
     }
 }

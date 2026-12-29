@@ -36,8 +36,9 @@ struct ReleaseVersion: Comparable {
     private var timer: Task<Void, Never>?
     private var lastAttempt: Date?
     var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.3.11" }
+    var privateBuild: Bool { Bundle.main.object(forInfoDictionaryKey: "CairoPrivate") as? Bool == true }
     func start() {
-        guard timer == nil, !Store.isDesignDemo else { return }
+        guard timer == nil, !Store.isDesignDemo, !privateBuild else { return }
         timer = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
@@ -49,6 +50,7 @@ struct ReleaseVersion: Comparable {
         }
     }
     func check() async {
+        guard !privateBuild else { message = "Updates are disabled for this private build."; return }
         guard !checking else { return }
         checking = true; lastAttempt = Date()
         defer { checking = false }
@@ -56,7 +58,7 @@ struct ReleaseVersion: Comparable {
             var request = URLRequest(url: URL(string: "https://api.github.com/repos/Sl33pyJ/Cairo/releases?per_page=30")!)
             request.timeoutInterval = 20
             request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-            let token = Vault.get("github-release-read")
+            let token = await Vault.getAsync("github-release-read")
             if !token.isEmpty { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
             let (data, response) = try await URLSession.shared.data(for: request)
             let code = (response as? HTTPURLResponse)?.statusCode ?? 0

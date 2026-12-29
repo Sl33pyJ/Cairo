@@ -18,17 +18,19 @@ extension Store {
         save()
     }
     func playPreferred(_ episode: Episode, series: Series) {
-        guard let url = videoURL(episode) else { error = "This episode is not available locally."; return }
-        if ["mp4", "m4v", "mov"].contains(url.pathExtension.lowercased()) {
-            playInApp(episode, series: series)
-        } else { play(episode) }
+        playInApp(episode, series: series)
     }
     func playInApp(_ episode: Episode, series: Series) {
         guard let url = videoURL(episode) else { error = "This episode is not available locally."; return }
-        guard ["mp4", "m4v", "mov"].contains(url.pathExtension.lowercased()) else {
-            error = "Use Play in IINA for MKV and other formats."; return
+        guard !preparingPlayback else { return }
+        preparingPlayback = true
+        Task { @MainActor in
+            defer { preparingPlayback = false }
+            do {
+                let ready = try await InlineMediaPreparation.shared.prepare(url)
+                playerItem = PlayerItem(seriesID: series.id, episode: episode, url: ready)
+            } catch { self.error = error.localizedDescription }
         }
-        playerItem = PlayerItem(seriesID: series.id, episode: episode, url: url)
     }
 }
 
@@ -59,7 +61,7 @@ struct NativePlayer: View {
     @AppStorage("player.autoSkip") private var autoSkip = false
     @AppStorage("player.autoNext") private var autoNext = false
     @AppStorage("player.lightsOff") private var lightsOff = false
-    @State private var player = AVPlayer()
+    private var player: AVPlayer { store.playback.player }
     @State private var observer: Any?
     @State private var intervals: [SkipInterval] = []
     @State private var activeSkip: SkipInterval?
@@ -72,11 +74,8 @@ struct NativePlayer: View {
             HStack {
                 Label("Episode \(item.episode.number)", systemImage: "play.rectangle.fill").font(.headline)
                 Spacer()
-                if !mode.playerDetached {
-                    Button("Pop out player", systemImage: "macwindow.on.rectangle") { mode.detachPlayer() }
-                        .buttonStyle(GlowButtonStyle(compact: true))
-                }
                 Button("Close player", systemImage: "xmark.circle") {
+                    store.playback.close()
                     if mode.playerDetached { mode.closeDetached() } else { store.playerItem = nil }
                 }
                     .buttonStyle(GlowButtonStyle(compact: true))
@@ -85,7 +84,7 @@ struct NativePlayer: View {
                 .aspectRatio(16/9, contentMode: .fit)
                 .frame(maxHeight: 520)
                 .background(.black)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous)).overlay { ArtworkOutline(radius: 12) }
             HStack {
                 Toggle("Autoplay", isOn: $autoplay)
                 Toggle("Auto skip", isOn: $autoSkip)
@@ -113,11 +112,15 @@ struct NativePlayer: View {
         .task(id: item.id) { await loadSkips() }
     }
     private func start() {
-        let video = AVPlayerItem(url: item.url)
-        player.replaceCurrentItem(with: video)
-        if let progress = item.episode.playback, progress.fraction < 0.95 {
-            player.seek(to: CMTime(seconds: progress.position, preferredTimescale: 600))
+        let key = "anime:" + item.id
+        let isNew = store.playback.key != key
+        store.playback.load(url: item.url, key: key, title: (series?.title ?? "Anime") + " · Ep " + String(item.episode.number))
+        guard let video = player.currentItem else { return }
+        let seriesID = item.seriesID, number = item.episode.number
+        store.playback.onProgress = { [weak store] position, duration in
+            store?.savePlayback(seriesID: seriesID, number: number, position: position, duration: duration)
         }
+        let resume = isNew ? item.episode.playback.flatMap { $0.fraction < 0.95 ? $0.position : nil } ?? 0 : 0
         observer = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main) { time in
             let position = time.seconds
             let duration = player.currentItem?.duration.seconds ?? 0
@@ -133,21 +136,28 @@ struct NativePlayer: View {
         }
         endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: video, queue: .main) { _ in
             Task { @MainActor in
-                guard let series else { return }
+                guard store.playback.key == key, let series else { return }
+                if let next = store.inlineQueue.first, next.seriesID == item.seriesID {
+                    store.inlineQueue.removeFirst()
+                    store.playInApp(next.episode, series: series)
+                    return
+                }
                 if let episode = series.downloads.first(where: { $0.number == item.episode.number + 1 }), store.videoURL(episode) != nil, autoNext {
                     store.playPreferred(episode, series: series)
                 }
             }
         }
-        if autoplay { player.play() }
+        if isNew { store.playback.start(at: resume, autoplay: autoplay) }
     }
     private func stop() {
-        let position = player.currentTime().seconds
-        let duration = player.currentItem?.duration.seconds ?? 0
-        store.savePlayback(seriesID: item.seriesID, number: item.episode.number, position: position, duration: duration)
+        if store.playback.key == "anime:" + item.id {
+            let position = player.currentTime().seconds
+            let duration = player.currentItem?.duration.seconds ?? 0
+            store.savePlayback(seriesID: item.seriesID, number: item.episode.number, position: position, duration: duration)
+        }
         if let observer { player.removeTimeObserver(observer); self.observer = nil }
         if let endObserver { NotificationCenter.default.removeObserver(endObserver); self.endObserver = nil }
-        player.pause()
+        // The shared session continues while navigating. Closing the player stops it.
     }
     private func seek(by seconds: Double) {
         let now = player.currentTime().seconds

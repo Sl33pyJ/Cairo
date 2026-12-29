@@ -2,6 +2,10 @@ import SwiftUI
 import AppKit
 
 struct AppearancePanel: View {
+    @AppStorage("menuMotion.enabled") private var menuAnimation = false
+    @AppStorage("menuMotion.downloads") private var animateDownloads = true
+    @AppStorage("menuMotion.playback") private var animatePlayback = true
+    @AppStorage("window.dockVisible") private var dockVisible = true
     var embeddedPage: String? = nil
     @EnvironmentObject var look: Appearance
     @Environment(\.dismiss) private var dismiss
@@ -63,7 +67,7 @@ struct AppearancePanel: View {
                 Text("Changes save automatically.").font(.caption).foregroundStyle(look.style.muted)
                 Spacer()
                 Button("Reset appearance") {
-                    look.theme = .cinema; look.glass = true; look.bloom = true; look.resetMotion()
+                    look.dockLayout = .bottom; look.theme = .cinema; look.glass = true; look.bloom = true; look.resetMotion()
                     look.grain = true; look.opacity = 0.86
                 }.buttonStyle(GlowButtonStyle())
             }
@@ -74,13 +78,13 @@ struct AppearancePanel: View {
     private var motionOptions: some View {
         VStack(alignment: .leading, spacing: 14) {
             PreferenceCard("Motion", icon: "waveform.path") {
-                Toggle("Enable animations", isOn: $look.motion)
-                Picker("Animation refresh target", selection: $look.refreshQuality) {
+                SettingToggle("Enable animations", isOn: $look.motion)
+                SettingPicker("Animation refresh target", selection: $look.refreshQuality) {
                     ForEach(["Display", "120 Hz", "60 Hz", "30 Hz"], id: \.self) { Text($0).tag($0) }
                 }.disabled(!look.motion)
                 Text("Display follows the system cadence. Refresh targets apply to Cairo’s ambient lighting; native scrolling and controls follow macOS and your display.")
                     .font(.caption).foregroundStyle(look.style.muted)
-                Picker("Motion style", selection: $look.motionStyle) {
+                SettingPicker("Motion style", selection: $look.motionStyle) {
                     Text("Balanced").tag("Balanced")
                     Text("Cinematic").tag("Cinematic")
                 }.pickerStyle(.segmented).disabled(!look.motion)
@@ -93,14 +97,14 @@ struct AppearancePanel: View {
                     .disabled(!look.motion)
             }
             PreferenceCard("Animation details", icon: "slider.horizontal.3") {
-                Toggle("Scroll feedback", isOn: $look.scrollEffects)
-                Toggle("Page transitions", isOn: $look.animatePages)
-                Toggle("Sidebar and selection", isOn: $look.animateSidebar)
-                Toggle("Button and hover feedback", isOn: $look.animateControls)
-                Toggle("Ambient glass lighting", isOn: $look.ambient)
+                SettingToggle("Scroll feedback", isOn: $look.scrollEffects)
+                SettingToggle("Page transitions", isOn: $look.animatePages)
+                SettingToggle("Sidebar and selection", isOn: $look.animateSidebar)
+                SettingToggle("Button and hover feedback", isOn: $look.animateControls)
+                SettingToggle("Ambient glass lighting", isOn: $look.ambient)
             }.disabled(!look.motion)
             PreferenceCard("Energy & accessibility", icon: "battery.50") {
-                Picker("Battery saving", selection: $look.energyMode) {
+                SettingPicker("Battery saving", selection: $look.energyMode) {
                     Text("Automatic").tag("Automatic")
                     Text("Always").tag("Always")
                     Text("Off").tag("Off")
@@ -117,9 +121,22 @@ struct AppearancePanel: View {
     private var styleOptions: some View {
         VStack(alignment: .leading, spacing: 14) {
             PreferenceCard("Theme", icon: "circle.lefthalf.filled") {
-                DisclosureGroup(isExpanded: $libraryOpen) {
+                HStack {
+                    Button {
+                        withAnimation(reduceMotion ? nil : look.controlAnimation) { libraryOpen.toggle() }
+                    } label: {
+                        HStack {
+                            Image(systemName: libraryOpen ? "chevron.down" : "chevron.right").font(.caption)
+                            Text("Theme library")
+                            Spacer()
+                            Text(look.selectedName).foregroundStyle(look.style.muted)
+                        }.contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                    SettingInfo("Theme library")
+                }
+                if libraryOpen {
                     TextField("Search palettes", text: $query).textFieldStyle(.roundedBorder)
-                    Picker("Brightness", selection: $brightness) {
+                    SettingPicker("Brightness", selection: $brightness) {
                         ForEach(["All", "Dark", "Light"], id: \.self) { Text($0).tag($0) }
                     }.pickerStyle(.segmented)
                     Text("\(matches.count) imported palettes").font(.caption).foregroundStyle(look.style.muted)
@@ -135,11 +152,20 @@ struct AppearancePanel: View {
                             }
                         }
                     }.frame(height: 180)
-                } label: {
-                    HStack { Text("Theme library"); Spacer()
-                        Text(look.selectedName).foregroundStyle(look.style.muted) }
                 }
-                DisclosureGroup("Custom colors", isExpanded: $customOpen) {
+                HStack {
+                    Button {
+                        withAnimation(reduceMotion ? nil : look.controlAnimation) { customOpen.toggle() }
+                    } label: {
+                        HStack {
+                            Image(systemName: customOpen ? "chevron.down" : "chevron.right").font(.caption)
+                            Text("Custom colors")
+                            Spacer()
+                        }.contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                    SettingInfo("Custom colors")
+                }
+                if customOpen {
                     ForEach(roles, id: \.self) { role in
                         HStack {
                             Text(role)
@@ -157,12 +183,32 @@ struct AppearancePanel: View {
                     }
                 }
             }
+            PreferenceCard("Navigation", icon: "rectangle.3.group") {
+                SettingPicker("Menu bar icon", selection: $look.menuMascot) {
+                    ForEach(MenuMascot.allCases) { mascot in
+                        Label { Text(mascot.rawValue) } icon: {
+                            KairoGlyph(mascot: mascot).fill(look.style.accent).frame(width: 20, height: 20)
+                        }.tag(mascot)
+                    }
+                }.pickerStyle(.menu)
+                SettingToggle("Show navigation dock", isOn: $dockVisible)
+                SettingToggle("Animate menu bar icon", isOn: $menuAnimation)
+                if menuAnimation {
+                    SettingToggle("During downloads", isOn: $animateDownloads)
+                    SettingToggle("During playback", isOn: $animatePlayback)
+                }
+                SettingPicker("Dock layout", selection: $look.dockLayout) {
+                    ForEach(DockLayout.allCases) { layout in Text(layout.rawValue).tag(layout) }
+                }.pickerStyle(.menu)
+                Text(look.dockLayout.description)
+                    .font(.caption).foregroundStyle(look.style.muted)
+            }
             PreferenceCard("Materials", icon: "square.on.square") {
-                Picker("Surface style", selection: surfaceStyle) {
+                SettingPicker("Surface style", selection: surfaceStyle) {
                     Text("Glass cards").tag("Glass cards")
                     Text("Single surface").tag("Single surface")
                 }.pickerStyle(.segmented)
-                Toggle("System glass blur", isOn: $look.glass).disabled(reduceTransparency)
+                SettingToggle("System glass blur", isOn: $look.glass).disabled(reduceTransparency)
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
                         Text("Transparency")
@@ -172,18 +218,18 @@ struct AppearancePanel: View {
                     }.font(.system(size: 12))
                     CairoSlider(value: transparencyPosition, range: 1...100, label: "Transparency level", step: 1)
                 }.disabled(reduceTransparency)
-                Picker("Backdrop resolution", selection: $look.artworkQuality) {
+                SettingPicker("Backdrop resolution", selection: $look.artworkQuality) {
                     Text("High").tag("High")
                     Text("Balanced").tag("Balanced")
                 }.pickerStyle(.segmented).disabled(!look.artworkBackdrop)
-                Toggle("Series artwork backdrop", isOn: $look.artworkBackdrop)
+                SettingToggle("Series artwork backdrop", isOn: $look.artworkBackdrop)
                 EmberSlider(value: $look.artworkStrength, range: 0...1, label: "Artwork visibility").disabled(!look.artworkBackdrop || reduceTransparency)
-                Toggle("Fine grain", isOn: $look.grain)
+                SettingToggle("Fine grain", isOn: $look.grain)
                 Text(reduceTransparency ? "Reduce Transparency is enabled in macOS." : "100% is the maximum setting and uses 50% transparency to keep the interface readable.")
                     .font(.caption).foregroundStyle(look.style.muted)
             }
             PreferenceCard("Lighting", icon: "sun.max") {
-                Toggle("Text glow on hover", isOn: $look.bloom)
+                SettingToggle("Text glow on hover", isOn: $look.bloom)
                 EmberSlider(value: $look.glowStrength, range: 0...1, label: "Glow intensity").disabled(!look.bloom)
             }
         }

@@ -237,24 +237,16 @@ extension Store {
         return nil
     }
     func play(_ episode: Episode) {
-        guard let url = videoURL(episode) else { error = "This episode is not available as a local video yet."; return }
-        let progress = episode.playback
-        let resume = progress.flatMap { $0.fraction < 0.95 ? $0.position : nil }
-        launchTrackedIINA(url, resume: resume)
+        guard let series = library.series.first(where: { $0.downloads.contains(where: { $0.id == episode.id }) }) else {
+            error = "This episode is not in your library."; return
+        }
+        playInApp(episode, series: series)
     }
     func playAvailable(_ series: Series) {
-        let urls = series.downloads.filter { !$0.watched }.sorted { $0.number < $1.number }.compactMap { videoURL($0) }
-        guard !urls.isEmpty else { error = "No unwatched local episodes are ready."; return }
-        guard urls.allSatisfy({ !$0.path.contains("\n") && !$0.path.contains("\r") }) else {
-            error = "A video path contains a line break and cannot be added to the playlist."; return
-        }
-        do {
-            let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("AniFlow/Playlists")
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let playlist = folder.appendingPathComponent("\(series.id).m3u8")
-            try ("#EXTM3U\n" + urls.map(\.path).joined(separator: "\n") + "\n").write(to: playlist, atomically: true, encoding: .utf8)
-            launchTrackedIINA(playlist)
-        } catch { self.error = "Could not create the IINA playlist. \(error.localizedDescription)" }
+        let available = series.downloads.filter { !$0.watched && videoURL($0) != nil }.sorted { $0.number < $1.number }
+        guard let first = available.first else { error = "No unwatched local episodes are ready."; return }
+        inlineQueue = Array(available.dropFirst()).map { PlayerItem(seriesID: series.id, episode: $0, url: videoURL($0)!) }
+        playInApp(first, series: series)
     }
 }
 
@@ -269,7 +261,12 @@ actor EpisodeThumbnailCache {
         let hash = SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()
         let folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("app.aniflow.mac/EpisodeFrames")
         let output = folder.appendingPathComponent(hash + ".jpg")
-        if FileManager.default.fileExists(atPath: output.path) { return output }
+        if FileManager.default.fileExists(atPath: output.path) {
+            if (try? output.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) != true {
+                try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: output.path)
+            }
+            return output
+        }
         guard let executable = ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"].first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else { return nil }
         do { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) } catch { return nil }
         for offset in ["60", "0"] {
@@ -297,7 +294,7 @@ struct EpisodeThumbnail: View {
         Group {
             if let image { Image(nsImage: image).resizable().scaledToFill() }
             else { LocalPoster(series: series) }
-        }.frame(width: width, height: height).clipped().clipShape(RoundedRectangle(cornerRadius: 8))
+        }.frame(width: width, height: height).clipped().clipShape(RoundedRectangle(cornerRadius: 8)).overlay { ArtworkOutline(radius: 8) }
             .task(id: video) {
                 image = nil
                 if let video, let url = await EpisodeThumbnailCache.shared.imageURL(for: video), !Task.isCancelled {
@@ -330,7 +327,7 @@ struct EpisodeInfoView: View {
             }
             Spacer(minLength: 0)
             HStack {
-                Button("Play in IINA") { store.play(episode) }.disabled(store.videoURL(episode) == nil)
+                Button("Play in Cairo") { store.play(episode) }.disabled(store.videoURL(episode) == nil)
                 Spacer()
                 Button("Close") { dismiss() }
             }

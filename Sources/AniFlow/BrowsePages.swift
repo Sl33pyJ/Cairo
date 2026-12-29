@@ -1,7 +1,7 @@
 import SwiftUI
 import AppKit
 
-struct PosterLibrary: View {
+struct AnimePosterLibrary: View {
     @EnvironmentObject var store: Store
     @EnvironmentObject var look: Appearance
     let openSeries: (UUID) -> Void
@@ -41,7 +41,8 @@ struct PosterLibrary: View {
                 PageHeading(kicker: "PERSONAL COLLECTION", title: "Your library", subtitle: "\(store.library.series.count) series · Your watchlist and local episodes")
                 HStack(spacing: 12) {
                     Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                    TextField("Search your library", text: $search).textFieldStyle(.plain)
+                    TextField("", text: $search, prompt: Text("Search your library").foregroundStyle(look.style.isLight ? look.style.foreground.opacity(0.7) : .white.opacity(0.75)))
+                        .textFieldStyle(.plain).foregroundStyle(look.style.isLight ? look.style.foreground : .white)
                     Divider().frame(height: 22)
                     Menu {
                         ForEach(statuses, id: \.self) { value in
@@ -70,7 +71,7 @@ struct PosterLibrary: View {
                             VStack(alignment: .leading, spacing: 8) {
                                 Button { openSeries(series.id) } label: {
                                     LocalPoster(series: series).frame(width: posterWidth, height: posterWidth * 1.43)
-                                        .clipped().clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                                        .clipped().clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous)).overlay { ArtworkOutline(radius: 13) }
                                         .overlay(alignment: .bottomLeading) {
                                             if let ep = series.availableEpisode {
                                                 Label("Ep \(ep) available", systemImage: "sparkle")
@@ -78,7 +79,7 @@ struct PosterLibrary: View {
                                                     .foregroundStyle(.white).background(.black.opacity(0.7), in: Capsule()).padding(7)
                                             }
                                         }
-                                }.buttonStyle(.plain)
+                                }.buttonStyle(ArtworkButtonStyle())
                                 Button { openSeries(series.id) } label: {
                                     Text(series.title).font(.system(size: 13, weight: .semibold)).lineLimit(2)
                                         .multilineTextAlignment(.leading).frame(width: posterWidth, height: 34, alignment: .topLeading)
@@ -89,7 +90,7 @@ struct PosterLibrary: View {
                         }
                     }
                 }
-            }.padding(.horizontal, 32).padding(.top, 24).padding(.bottom, 32).frame(maxWidth: 1500).frame(maxWidth: .infinity)
+            }.padding(.horizontal, 32).padding(.top, 24).padding(.bottom, 84).frame(maxWidth: 1500).frame(maxWidth: .infinity)
         }.task {
             guard !artworkLoading else { return }
             artworkLoading = true; defer { artworkLoading = false }
@@ -118,9 +119,17 @@ struct PageHeading: View {
     let subtitle: String
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
-            Text(kicker).font(.system(size: 10, weight: .semibold)).tracking(2.2).foregroundStyle(look.style.accent)
-            Text(title).font(.system(size: 36, weight: .semibold)).tracking(-1.5)
-            Text(subtitle).font(.system(size: 13)).foregroundStyle(.secondary)
+            Text(kicker).font(CairoDesign.TypeStyle.section).tracking(1.3).foregroundStyle(look.style.accent)
+            Text(title).font(CairoDesign.TypeStyle.page).tracking(-1.5).accessibilityAddTraits(.isHeader)
+            Text(subtitle).font(CairoDesign.TypeStyle.supporting).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(alignment: .trailing) {
+            if title == "Your library" {
+                KairoGlyph(mascot: .bear).fill(look.style.accent.opacity(0.55))
+                    .frame(width: 48, height: 48)
+                    .allowsHitTesting(false).accessibilityHidden(true)
+            }
         }
     }
 }
@@ -271,7 +280,7 @@ struct ScheduleBoard: View {
                     Label("Local time · \(localZone.identifier)", systemImage: "clock")
                     Text("Japan time (JST) is shown as a reference. Airing times come from AniList and may differ from a broadcaster’s official schedule.")
                 }.font(.caption).foregroundStyle(.secondary)
-            }.padding(.horizontal, 32).padding(.top, 24).padding(.bottom, 32).frame(maxWidth: 1100).frame(maxWidth: .infinity)
+            }.padding(.horizontal, 32).padding(.top, 24).padding(.bottom, 84).frame(maxWidth: 1100).frame(maxWidth: .infinity)
         }
         .task(id: "\(allAnime)-\(allAnime || filterDay ? dayOffset : 0)-\(refreshID)-\(store.library.series.map { $0.id.uuidString + ($0.watchStatus ?? "") }.joined())") {
             loading = true; issue = nil
@@ -315,7 +324,7 @@ struct ScheduleBoard: View {
     }
     private func airingRow(title: String, artwork: String?, episode: Int?, time: Int?, note: String?) -> some View {
         HStack(alignment: .center, spacing: 14) {
-            RemoteArtwork(url: artwork).frame(width: 44, height: 62).clipShape(RoundedRectangle(cornerRadius: 7))
+            RemoteArtwork(url: artwork).frame(width: 44, height: 62).clipShape(RoundedRectangle(cornerRadius: 7)).overlay { ArtworkOutline(radius: 7) }
             VStack(alignment: .leading, spacing: 5) {
                 Text(title).font(.system(size: 14, weight: .semibold))
                 Text(episode.map { "Episode \($0)" } ?? note ?? "Schedule unavailable").font(.caption).foregroundStyle(.secondary)

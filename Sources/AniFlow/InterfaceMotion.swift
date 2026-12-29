@@ -64,3 +64,19 @@ struct ShelfScrollFeedback: ViewModifier {
         } else { content }
     }
 }
+
+// Fade only the arriving page. History restoration bypasses this effect.
+struct PageArrival: ViewModifier {
+    let animation: Animation?
+    @State private var visible = true
+    func body(content: Content) -> some View {
+        content.opacity(visible ? 1 : 0.88)
+            .onAppear {
+                guard let animation else { return }
+                visible = false
+                DispatchQueue.main.async {
+                    withAnimation(animation) { visible = true }
+                }
+            }
+    }
+}

@@ -147,7 +147,8 @@ func formBody(_ fields: [String: String]) -> Data {
         return base.appendingPathComponent("api/v2/\(path)")
     }
     func login(_ prefs: Preferences) async throws {
-        let data = try await request(qURL(prefs, "auth/login"), method: "POST", fields: ["username": prefs.username, "password": Vault.get("qbit-password")], headers: ["Referer": prefs.qbitURL])
+        let password = await Vault.getAsync("qbit-password")
+        let data = try await request(qURL(prefs, "auth/login"), method: "POST", fields: ["username": prefs.username, "password": password], headers: ["Referer": prefs.qbitURL])
         guard data.isEmpty || String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) == "Ok." else { throw AppError.message("qBittorrent rejected the login. Check your Web UI username and password.") }
     }
     func torrents(_ prefs: Preferences) async throws -> [Torrent] {
@@ -183,17 +184,19 @@ func formBody(_ fields: [String: String]) -> Data {
         try Vault.set("mal-access", token.access_token); try Vault.set("mal-refresh", token.refresh_token)
     }
     func markMAL(_ series: Series, episode: Int, prefs: Preferences, retry: Bool = true) async throws {
-        guard let id = Int(series.malID), id > 0, !Vault.get("mal-access").isEmpty else { throw AppError.message("Connect MyAnimeList in Settings and set this anime’s MAL ID first.") }
+        let access = await Vault.getAsync("mal-access")
+        guard let id = Int(series.malID), id > 0, !access.isEmpty else { throw AppError.message("Connect MyAnimeList in Settings and set this anime’s MAL ID first.") }
         let url = URL(string: "https://api.myanimelist.net/v2/anime/\(id)/my_list_status")!
         do {
             // Read first so an existing higher watched count is never reduced.
-            let detail = try await request(URL(string: "https://api.myanimelist.net/v2/anime/\(id)?fields=my_list_status")!, headers: ["Authorization": "Bearer \(Vault.get("mal-access"))"])
+            let detail = try await request(URL(string: "https://api.myanimelist.net/v2/anime/\(id)?fields=my_list_status")!, headers: ["Authorization": "Bearer \(access)"])
             let json = try JSONSerialization.jsonObject(with: detail) as? [String: Any]
             let existing = (json?["my_list_status"] as? [String: Any])?["num_episodes_watched"] as? Int ?? 0
-            _ = try await request(url, method: "PUT", fields: ["num_watched_episodes": String(max(existing, episode))], headers: ["Authorization": "Bearer \(Vault.get("mal-access"))"])
+            _ = try await request(url, method: "PUT", fields: ["num_watched_episodes": String(max(existing, episode))], headers: ["Authorization": "Bearer \(access)"])
         } catch {
-            if retry, error.localizedDescription.contains("401"), !Vault.get("mal-refresh").isEmpty {
-                try await malToken(["client_id": prefs.clientID, "grant_type": "refresh_token", "refresh_token": Vault.get("mal-refresh")])
+            let refresh = await Vault.getAsync("mal-refresh")
+            if retry, error.localizedDescription.contains("401"), !refresh.isEmpty {
+                try await malToken(["client_id": prefs.clientID, "grant_type": "refresh_token", "refresh_token": refresh])
                 try await markMAL(series, episode: episode, prefs: prefs, retry: false)
             } else { throw error }
         }
@@ -206,7 +209,7 @@ enum ConnectionDiagnostics {
         let host = url.host ?? "server"
         let endpoint = host + (url.port.map { ":\($0)" } ?? "")
         let qbit = url.path.hasPrefix("/api/v2/")
-        let service = qbit ? "qBittorrent Web UI" : host == "nyaa.si" ? "Nyaa" : host
+        let service = qbit ? "qBittorrent Web UI" : (host == "nyaa.si" || host.contains("torrentio")) ? "Catalog service" : host
         guard let transport = error as? URLError else { return "\(service): \(error.localizedDescription)" }
         switch transport.code {
         case .cannotConnectToHost, .cannotFindHost:

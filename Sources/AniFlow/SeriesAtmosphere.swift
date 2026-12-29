@@ -9,6 +9,8 @@ actor ArtworkAtmosphereCache {
     private var order: [String] = []
     private let context = CIContext(options: [.cacheIntermediates: false])
 
+    func clear() { images.removeAll(); order.removeAll() }
+
     func image(for url: URL, quality: String = "High") async -> NSImage? {
         let key = url.absoluteString + "|" + quality
         if let image = images[key] { return image }
@@ -18,12 +20,12 @@ actor ArtworkAtmosphereCache {
             data = local
         } else {
             guard url.scheme == "https",
-                  let (remote, response) = try? await URLSession.shared.data(from: url),
-                  let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return nil }
+                  let remote = await ArtworkStore.shared.data(for: url) else { return nil }
             data = remote
         }
         guard !Task.isCancelled, let source = CIImage(data: data), !source.extent.isEmpty else { return nil }
-        let limit: CGFloat = quality == "High" ? 2400 : 1200
+        let lowMemory = UserDefaults.standard.bool(forKey: "storage.lowMemory")
+        let limit: CGFloat = quality == "High" && !lowMemory ? 2400 : 1200
         let scale = min(1, limit / max(source.extent.width, source.extent.height))
         let small = source.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
         let blurred = small.clampedToExtent().applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: 38])
@@ -31,7 +33,7 @@ actor ArtworkAtmosphereCache {
         guard let cg = context.createCGImage(blurred, from: small.extent) else { return nil }
         let image = NSImage(cgImage: cg, size: .zero)
         images[key] = image; order.append(key)
-        if order.count > 8 { images.removeValue(forKey: order.removeFirst()) }
+        while order.count > (lowMemory ? 3 : 8) { images.removeValue(forKey: order.removeFirst()) }
         return image
     }
 }
@@ -109,6 +111,8 @@ private struct WithinWindowMaterial: NSViewRepresentable {
 
 // A spring-driven switch with a draggable thumb and optional alignment feedback.
 struct MagneticSwitchStyle: ToggleStyle {
+    var compact: Bool
+    init(compact: Bool = false) { self.compact = compact }
     @AppStorage("controls.magnetic") private var magnetic = true
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.isEnabled) private var enabled
@@ -119,8 +123,10 @@ struct MagneticSwitchStyle: ToggleStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         HStack(spacing: 12) {
-            configuration.label
-            Spacer(minLength: 12)
+            if !compact {
+                configuration.label
+                Spacer(minLength: 12)
+            }
             if magnetic {
                 let position: CGFloat = configuration.isOn ? 16 : 0
                 Button {

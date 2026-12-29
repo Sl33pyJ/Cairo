@@ -88,6 +88,14 @@ enum Vault {
         if let value { cache[key] = value }
         return value ?? ""
     }
+    static func getAsync(_ key: String) async -> String {
+        await Task.detached(priority: .utility) { get(key) }.value
+    }
+    static func cached(_ key: String) -> String {
+        guard lock.try() else { return "" }
+        defer { lock.unlock() }
+        return cache[key] ?? ""
+    }
     static func set(_ key: String, _ value: String) throws {
         lock.lock(); defer { lock.unlock() }
         if usesLocalStorage {

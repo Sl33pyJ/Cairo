@@ -46,6 +46,7 @@ struct DetailView: View {
     var openRelated: ((UUID) -> Void)? = nil
     var openCatalog: ((DiscoveryAnime) -> Void)? = nil
     var active = true
+    var scrollMemory: ScrollMemory? = nil
     @State private var extras: AnimePageExtras?
     @State private var extrasIssue: String?
     @State private var extrasRetry = UUID()
@@ -88,7 +89,7 @@ struct DetailView: View {
         ScrollViewReader { reader in
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    preview
+                    MediaHeroMarker()
                     if active, !mode.playerDetached, let item = store.playerItem, item.seriesID == series.id {
                         NativePlayer(item: item).id(item.id).id("inline-player")
                     }
@@ -100,7 +101,12 @@ struct DetailView: View {
                     }
                     CommunityComments(series: series, episode: number).opacity(contentBrightness)
                     if catalog == nil { releasePanel }
-                }.padding(.horizontal, 22).padding(.bottom, 24)
+                }.padding(.horizontal, 22).padding(.bottom, 84)
+                    .background { ScrollPositionReader(memory: scrollMemory) }
+            }
+            .mediaDetailHeader(title: series.title, subtitle: [catalog?.formatLabel ?? details?.type, catalog?.seasonYear.map(String.init) ?? details?.year.map(String.init)].compactMap { $0 }.joined(separator: " · ")) {
+                if let banner = series.bannerURL { RemoteArtwork(url: banner, maxPixels: 1200) }
+                else { LocalPoster(series: series) }
             }
             .onAppear {
                 if active, let item = store.playerItem, item.seriesID == series.id {
@@ -174,7 +180,7 @@ struct DetailView: View {
         GeometryReader { geo in
             ZStack(alignment: .bottomLeading) {
                 if let banner = series.bannerURL {
-                    RemoteArtwork(url: banner).frame(width: geo.size.width, height: geo.size.height).clipped()
+                    RemoteArtwork(url: banner, maxPixels: 2560).frame(width: geo.size.width, height: geo.size.height).clipped()
                 } else {
                     LocalPoster(series: series).frame(width: geo.size.width, height: geo.size.height)
                         .clipped().blur(radius: 18)
@@ -195,9 +201,9 @@ struct DetailView: View {
                     }
                 }.padding(26)
             }.foregroundStyle(.white).frame(width: geo.size.width, height: geo.size.height)
-                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous)).overlay { ArtworkOutline(radius: 18) }
                 .overlay { LiquidRim(radius: 18, strength: 0.65) }
-        }.frame(height: 260)
+        }.frame(height: 340)
     }
     private var episodePanel: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -209,7 +215,7 @@ struct DetailView: View {
                         store.playPreferred(episode(number), series: series)
                     }.buttonStyle(GlowButtonStyle(prominent: true))
                     Menu {
-                        Button("Play in IINA") { store.play(episode(number)) }
+                        Button("Play in Cairo") { store.play(episode(number)) }
                     } label: { Image(systemName: "ellipsis.circle") }
                         .menuStyle(.borderlessButton).fixedSize()
                 }
@@ -241,7 +247,7 @@ struct DetailView: View {
     private var episodeGrid: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Episodes").font(.title3.bold())
+                CairoSectionTitle(title: "Episodes")
                 Text("\(numbers.count)").font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Picker("Episode range", selection: $episodePage) {
@@ -320,7 +326,7 @@ struct DetailView: View {
                                     store.playPreferred(episode(n), series: series)
                                 }.buttonStyle(GlowButtonStyle(compact: true))
                                 Menu {
-                                    Button("Play in IINA") { store.play(episode(n)) }
+                                    Button("Play in Cairo") { store.play(episode(n)) }
                                 } label: { Image(systemName: "ellipsis.circle") }
                                     .menuStyle(.borderlessButton).fixedSize()
                             }.padding(.top, 6)
@@ -331,7 +337,7 @@ struct DetailView: View {
                         .contextMenu {
                             if store.videoURL(episode(n)) != nil {
                                 Button("Play episode") { store.playPreferred(episode(n), series: series) }
-                                Button("Play in IINA") { store.play(episode(n)) }
+                                Button("Play in Cairo") { store.play(episode(n)) }
                             }
                             if catalog == nil {
                                 Button("Link local file") { store.linkLocalEpisode(series: series, number: n) }
@@ -340,19 +346,24 @@ struct DetailView: View {
     }
     private var seriesPanel: some View {
         HStack(alignment: .top, spacing: 18) {
-            VStack(spacing: 8) {
-                LocalPoster(series: series).frame(width: 155, height: 220).clipped().clipShape(RoundedRectangle(cornerRadius: 9))
-                if catalog == nil {
-                    Button("Edit show") { editing = true }.buttonStyle(GlowButtonStyle(compact: true))
-                }
-                if let url = extras?.trailerURL ?? details?.trailer?.url.flatMap(URL.init(string:)), url.scheme == "https" {
-                    Link(destination: url) { Label("Watch trailer", systemImage: "play.rectangle") }
-                        .buttonStyle(GlowButtonStyle(compact: true))
-                }
-            }
             VStack(alignment: .leading, spacing: 10) {
-                Text(series.title).font(.title2.bold())
-                if let alternate = details?.title ?? details?.title_japanese { Text(alternate).italic().font(.callout).foregroundStyle(.secondary) }
+                if let alternate = details?.title_japanese, alternate != series.title {
+                    Text(alternate).italic().font(.callout).foregroundStyle(.secondary)
+                }
+                HStack {
+                    if let catalog {
+                        if let id = store.followedID(catalog), let openRelated {
+                            Button("Open in library") { openRelated(id) }
+                        } else {
+                            Button("Add to library", systemImage: "plus") { store.followDiscovery(catalog) }
+                                .disabled(catalog.idMal == nil)
+                        }
+                    }
+                    if catalog == nil { Button("Edit show") { editing = true } }
+                    if let url = extras?.trailerURL ?? details?.trailer?.url.flatMap(URL.init(string:)), url.scheme == "https" {
+                        Link(destination: url) { Label("Watch trailer", systemImage: "play.rectangle") }
+                    }
+                }.buttonStyle(GlowButtonStyle(compact: true))
                 if let genres = details?.genres {
                     HStack { ForEach(genres, id: \.name) { genre in
                         Text(genre.name).font(.caption.weight(.semibold)).padding(.horizontal, 9).padding(.vertical, 5)
@@ -396,11 +407,11 @@ struct DetailView: View {
             if let nodes = extras?.characters?.nodes, !nodes.isEmpty {
                 Text("Characters").font(.title3.bold())
                 ScrollView(.horizontal) {
-                    HStack(alignment: .top, spacing: 12) {
+                    LazyHStack(alignment: .top, spacing: 12) {
                         ForEach(Array(nodes.enumerated()), id: \.offset) { _, character in
                             VStack(alignment: .leading, spacing: 6) {
                                 RemoteArtwork(url: character.image?.large).frame(width: 92, height: 125)
-                                    .clipShape(RoundedRectangle(cornerRadius: 9))
+                                    .clipShape(RoundedRectangle(cornerRadius: 9)).overlay { ArtworkOutline(radius: 9) }
                                 Text(character.name.full ?? "Unknown").font(.caption.weight(.medium)).lineLimit(2)
                             }.frame(width: 92, alignment: .leading)
                         }
@@ -424,14 +435,14 @@ struct DetailView: View {
     }
     private func relatedShelf(_ heading: String, items: [DiscoveryAnime]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(heading).font(.title3.bold())
+            CairoSectionTitle(title: heading)
             ScrollView(.horizontal) {
-                HStack(alignment: .top, spacing: 12) {
+                LazyHStack(alignment: .top, spacing: 12) {
                     ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                         Button { if let openCatalog { openCatalog(item) } else { related = item } } label: {
                             VStack(alignment: .leading, spacing: 6) {
                                 RemoteArtwork(url: item.coverImage.best).frame(width: 112, height: 158)
-                                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                                    .clipShape(RoundedRectangle(cornerRadius: 10)).overlay { ArtworkOutline(radius: 10) }
                                 Text(item.name).font(.caption.weight(.semibold)).lineLimit(2)
                             }.frame(width: 112, alignment: .leading)
                         }.buttonStyle(.plain)
@@ -470,6 +481,10 @@ struct DetailView: View {
                             VStack(alignment: .leading) { Text(release.title).font(.caption.weight(.semibold)); ReleaseMetrics(release: release) }
                             Spacer()
                             Button("Download") { Task { await store.download(release, series: series) } }.buttonStyle(GlowButtonStyle(compact: true)).disabled(store.busy)
+                            Menu {
+                                Button("Open in default torrent app") { store.openTransfer(release, series: series) }
+                            } label: { Image(systemName: "ellipsis") }
+                            .help("Other transfer options")
                         }.padding(10).librarySurface(radius: 10)
                     }
                     Button("Refresh transfer status") { Task { await store.refreshTorrents() } }.buttonStyle(GlowButtonStyle(compact: true))

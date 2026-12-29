@@ -1,6 +1,22 @@
 import XCTest
 @testable import AniFlow
 final class CoreTests: XCTestCase {
+    func testDockLayoutDefaultsAndPersists() async {
+        await MainActor.run {
+            let name = "CairoTests.dock.\(UUID().uuidString)"
+            let defaults = UserDefaults(suiteName: name)!
+            defer { defaults.removePersistentDomain(forName: name) }
+            let look = Appearance(defaults: defaults)
+            XCTAssertEqual(look.dockLayout, .bottom)
+            for layout in DockLayout.allCases {
+                look.dockLayout = layout
+                XCTAssertEqual(Appearance(defaults: defaults).dockLayout, layout)
+            }
+            defaults.set("Unknown layout", forKey: "appearance.dockLayout")
+            XCTAssertEqual(Appearance(defaults: defaults).dockLayout, .bottom)
+        }
+    }
+
     func testThemeMaterialPreferencesAreRestored() async {
         await MainActor.run {
             let name = "CairoTests.materials.\(UUID().uuidString)"
@@ -132,7 +148,7 @@ final class CoreTests: XCTestCase {
     }
     func testFeedTimeoutDoesNotBlameQbit() {
         let message = ConnectionDiagnostics.message(for: URLError(.timedOut), url: URL(string: "https://nyaa.si/?page=rss")!)
-        XCTAssertTrue(message.contains("Nyaa"))
+        XCTAssertTrue(message.contains("Catalog service"))
         XCTAssertFalse(message.contains("qBittorrent"))
     }
 

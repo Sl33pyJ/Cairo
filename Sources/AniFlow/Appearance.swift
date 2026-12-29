@@ -43,6 +43,10 @@ extension Color {
 }
 @MainActor final class Appearance: ObservableObject {
     static let maximumTransparency = 0.50
+    @Published var menuMascot: MenuMascot {
+        didSet { defaults.set(menuMascot.rawValue, forKey: "appearance.menuMascot") }
+    }
+    @Published var dockLayout: DockLayout { didSet { defaults.set(dockLayout.rawValue, forKey: "appearance.dockLayout") } }
     @Published var theme: LibraryTheme {
         willSet { saveMaterialProfile() }
         didSet {
@@ -164,6 +168,8 @@ extension Color {
     private let defaults: UserDefaults
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        menuMascot = MenuMascot(rawValue: defaults.string(forKey: "appearance.menuMascot") ?? "") ?? .toast
+        dockLayout = DockLayout(rawValue: defaults.string(forKey: "appearance.dockLayout") ?? "") ?? .bottom
         if !defaults.bool(forKey: "appearance.cinemaIntroduced") {
             theme = .cinema
             defaults.set(LibraryTheme.cinema.rawValue, forKey: "appearance.theme")
@@ -269,9 +275,14 @@ struct LiquidRim: View {
     let radius: CGFloat
     var strength: Double = 1
     @EnvironmentObject private var look: Appearance
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceTransparency) private var reducedTransparency
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         ZStack {
+            if contrast == .increased || reducedTransparency {
+                shape.strokeBorder(look.style.foreground.opacity(contrast == .increased ? 0.65 : 0.20), lineWidth: 1)
+            } else {
             shape.strokeBorder(
                 AngularGradient(colors: [
                     look.style.highlight.opacity(0.35), .white.opacity(0.12),
@@ -281,8 +292,9 @@ struct LiquidRim: View {
             shape.inset(by: 1.6).strokeBorder(
                 LinearGradient(colors: [.white.opacity(0.11), .clear, .white.opacity(0.045)],
                                startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 0.5)
+            }
         }
-        .opacity(strength)
+        .opacity(contrast == .increased ? 1 : strength)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
@@ -308,7 +320,7 @@ struct LibraryBackdrop: View {
                                  minimumInterval: look.motionFrameInterval)
                         .frame(width: geo.size.width, height: geo.size.height).opacity(look.opacity)
                 }
-                if look.grain { FineGrain().opacity((look.style.isLight ? 0.018 : 0.025) * look.opacity).blendMode(.softLight) }
+                if look.grain && !solid { FineGrain().opacity((look.style.isLight ? 0.018 : 0.025) * look.opacity).blendMode(.softLight) }
             }.frame(width: geo.size.width, height: geo.size.height).clipped()
         }.ignoresSafeArea().allowsHitTesting(false)
     }
@@ -374,17 +386,13 @@ struct GlowButtonStyle: ButtonStyle {
                 .shadow(color: look.style.highlight.opacity(lit && !prominent ? look.glowStrength : 0), radius: 5)
                 .background {
                     let shape = RoundedRectangle(cornerRadius: compact ? 9 : 12, style: .continuous)
-                    shape.fill(prominent ? look.style.accent : look.style.foreground.opacity(configuration.isPressed ? 0.12 : 0.045))
-                    shape.strokeBorder(prominent ? look.style.highlight.opacity(0.4) : look.style.foreground.opacity(0.085), lineWidth: 0.8)
-                    if look.glass && !prominent && lit {
-                        #if compiler(>=6.2)
-                        if #available(macOS 26, *) {
-                            shape.fill(.clear).glassEffect(.clear.interactive(), in: shape).opacity(0.30)
-                        }
-                        #endif
+                    shape.fill(prominent ? look.style.accent : look.style.foreground.opacity(configuration.isPressed ? 0.12 : lit ? 0.065 : 0.025))
+                    if prominent {
+                        shape.strokeBorder(look.style.highlight.opacity(0.4), lineWidth: 0.8)
                     }
                 }
-                .overlay { if look.glass { LiquidRim(radius: compact ? 9 : 12, strength: lit ? 0.9 : 0.35) } }
+                .overlay { if look.glass && prominent { LiquidRim(radius: compact ? 9 : 12, strength: lit ? 0.9 : 0.35) } }
+                .shadow(color: look.style.accent.opacity(lit ? 0.36 : 0), radius: 9)
                 .scaleEffect(configuration.isPressed && look.motionAllowed && look.animateControls && !reduceMotion ? 0.975 : 1)
                 .opacity(enabled ? 1 : 0.36)
                 .animation(!reduceMotion ? look.controlAnimation : nil, value: hovered)
