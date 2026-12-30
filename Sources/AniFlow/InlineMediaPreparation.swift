@@ -5,19 +5,30 @@ import CryptoKit
 actor InlineMediaPreparation {
     static let shared = InlineMediaPreparation()
     private var jobs: [URL: Task<URL, Error>] = [:]
+    private var warmTask: Task<Void, Never>?
     private let cacheRoot: URL?
     init(cacheRoot: URL? = nil) { self.cacheRoot = cacheRoot }
 
     typealias Progress = @Sendable (Double) -> Void
 
-    func prepare(_ source: URL, progress: @escaping Progress = { _ in }) async throws -> URL {
+    func prepare(_ source: URL, priority: TaskPriority = .userInitiated, progress: @escaping Progress = { _ in }) async throws -> URL {
         guard source.isFileURL, !["mp4", "m4v", "mov"].contains(source.pathExtension.lowercased()) else { return source }
         if let job = jobs[source] { return try await job.value }
         let root = cacheRoot
-        let job = Task.detached(priority: .userInitiated) { try Self.remux(source, cacheRoot: root, progress: progress) }
+        let job = Task.detached(priority: priority) { try Self.remux(source, cacheRoot: root, progress: progress) }
         jobs[source] = job
         defer { jobs[source] = nil }
         return try await job.value
+    }
+
+    // Warm only one selected local title at a time. Native files need no conversion.
+    func prewarm(_ source: URL) {
+        guard source.isFileURL, !["mp4", "m4v", "mov"].contains(source.pathExtension.lowercased()),
+              warmTask == nil, jobs[source] == nil else { return }
+        warmTask = Task(priority: .utility) {
+            _ = try? await prepare(source, priority: .utility)
+            warmTask = nil
+        }
     }
 
     private static func remux(_ source: URL, cacheRoot: URL?, progress: Progress) throws -> URL {

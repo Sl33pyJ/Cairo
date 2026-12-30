@@ -27,6 +27,7 @@ final class InlineMediaPreparationTests: XCTestCase {
         guard process.terminationStatus == 0 else { throw XCTSkip("H.264 fixture encoder unavailable") }
         let original = try Data(contentsOf: source)
         let preparation = InlineMediaPreparation(cacheRoot: root.appendingPathComponent("cache"))
+        await preparation.prewarm(source)
         let output = try await preparation.prepare(source)
         XCTAssertEqual(output.pathExtension, "mp4")
         XCTAssertTrue(FileManager.default.fileExists(atPath: output.path))

@@ -177,6 +177,12 @@ struct DetailView: View {
             do { _ = try await store.loadEpisodeInfo(series, number: number) }
             catch { if !Task.isCancelled { detailError = error.localizedDescription } }
         }
+        .task(id: "prewarm-\(series.id)-\(number)") {
+            guard active, !Store.isDesignDemo, let video = store.videoURL(episode(number)) else { return }
+            try? await Task.sleep(for: .milliseconds(700))
+            guard !Task.isCancelled, !store.preparingPlayback else { return }
+            await InlineMediaPreparation.shared.prewarm(video)
+        }
         .sheet(isPresented: $editing) { SeriesEditor(existing: series) }
         .confirmationDialog("Stop following \(series.title)?", isPresented: $deleting, titleVisibility: .visible) {
             Button("Stop following", role: .destructive) {
