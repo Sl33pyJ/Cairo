@@ -28,7 +28,6 @@ import AppKit
     @Published var lastCheck: Date?
     @Published var connectionIssue: String?
     @Published var preparingPlayback = false
-    @Published var preparationProgress: Double?
     let playback = PlaybackSession()
     var inlineQueue: [PlayerItem] = []
     @Published var playerItem: PlayerItem?

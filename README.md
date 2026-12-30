@@ -73,7 +73,7 @@ Open the toast inside the player, then **Menu → Layout**. These are rendered U
 2. Extract **Cairo.app**, move it to **Applications**, and open it.
 3. Choose your library location and appearance in Settings. Advanced transfer integrations are optional.
 
-Requires **macOS 14 or newer and Apple Silicon** for the downloadable build. These builds are ad hoc signed, not Apple-notarized; macOS may ask you to review the app in **System Settings → Privacy & Security**. Local playback depends on the media format. FFmpeg may be needed to prepare formats that AVFoundation cannot play directly.
+Requires **macOS 14 or newer and Apple Silicon** for the downloadable build. These builds are ad hoc signed, not Apple-notarized; macOS may ask you to review the app in **System Settings → Privacy & Security**. Local MKV playback streams on demand inside Cairo instead of preparing a full copy first. A separate FFmpeg helper is needed only if the streaming engine cannot open a particular file.
 
 ### Linux / Bazzite — development preview
 

@@ -24,14 +24,8 @@ extension Store {
         preparingPlayback = true
         defer {
             preparingPlayback = false
-            preparationProgress = nil
         }
-        return try await InlineMediaPreparation.shared.prepare(url) { [weak self] value in
-            Task { @MainActor in
-                guard let self, self.preparingPlayback else { return }
-                self.preparationProgress = value
-            }
-        }
+        return try await InlineMediaPreparation.shared.prepare(url)
     }
 
     func playInApp(_ episode: Episode, series: Series) {

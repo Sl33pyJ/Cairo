@@ -149,15 +149,10 @@ struct MainView: View {
                     .transition(.opacity)
                 }
                 dockPage
-                if store.busy || store.preparingPlayback {
+                if store.busy {
                     HStack {
-                        if let progress = store.preparationProgress {
-                            ProgressView(value: progress).frame(width: 100)
-                            Text("Preparing video · \(Int(progress * 100))%")
-                        } else {
-                            ProgressView().controlSize(.small)
-                            Text(store.preparingPlayback ? "Preparing video…" : store.message)
-                        }
+                        ProgressView().controlSize(.small)
+                        Text(store.message)
                         Spacer()
                     }.font(.caption).foregroundStyle(.secondary).lineLimit(1)
                         .padding(10).background(look.style.foreground.opacity(0.035))

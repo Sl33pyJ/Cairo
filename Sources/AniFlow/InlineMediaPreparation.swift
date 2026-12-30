@@ -1,18 +1,32 @@
 import Foundation
 import CryptoKit
+import GMPlayerKit
 
 // Prepare containers that AVKit cannot open directly without launching another app.
 actor InlineMediaPreparation {
     static let shared = InlineMediaPreparation()
     private var jobs: [URL: Task<URL, Error>] = [:]
     private var warmTask: Task<Void, Never>?
+    private var streamJobs: [URL: Task<GMStreamingPlayback, Error>] = [:]
+    private var streams: [URL: (fingerprint: String, playback: GMStreamingPlayback)] = [:]
+    private var activeSource: URL?
+    private var warmSource: URL?
     private let cacheRoot: URL?
-    init(cacheRoot: URL? = nil) { self.cacheRoot = cacheRoot }
+    private let useStreaming: Bool
+    init(cacheRoot: URL? = nil, useStreaming: Bool = true) {
+        self.cacheRoot = cacheRoot
+        self.useStreaming = useStreaming
+    }
 
     typealias Progress = @Sendable (Double) -> Void
 
     func prepare(_ source: URL, priority: TaskPriority = .userInitiated, progress: @escaping Progress = { _ in }) async throws -> URL {
         guard source.isFileURL, !["mp4", "m4v", "mov"].contains(source.pathExtension.lowercased()) else { return source }
+        if useStreaming, let url = try? await streamURL(for: source, priority: priority) {
+            activeSource = source
+            trimStreams()
+            return url
+        }
         if let job = jobs[source] { return try await job.value }
         let root = cacheRoot
         let job = Task.detached(priority: priority) { try Self.remux(source, cacheRoot: root, progress: progress) }
@@ -21,13 +35,47 @@ actor InlineMediaPreparation {
         return try await job.value
     }
 
-    // Warm only one selected local title at a time. Native files need no conversion.
+    // Probe only one selected local title at utility priority. Media segments are
+    // remuxed on demand, so browsing does not copy an entire episode to disk.
     func prewarm(_ source: URL) {
         guard source.isFileURL, !["mp4", "m4v", "mov"].contains(source.pathExtension.lowercased()),
-              warmTask == nil, jobs[source] == nil else { return }
+              warmTask == nil else { return }
         warmTask = Task(priority: .utility) {
-            _ = try? await prepare(source, priority: .utility)
+            if useStreaming {
+                if (try? await streamURL(for: source, priority: .utility)) != nil {
+                    warmSource = source
+                    trimStreams()
+                }
+            } else {
+                _ = try? await prepare(source, priority: .utility)
+            }
             warmTask = nil
+        }
+    }
+
+    private func streamURL(for source: URL, priority: TaskPriority) async throws -> URL {
+        let attrs = try FileManager.default.attributesOfItem(atPath: source.path)
+        let fingerprint = String(describing: attrs[.size] ?? "") + "|" + String(describing: attrs[.modificationDate] ?? "")
+        if let entry = streams[source], entry.fingerprint == fingerprint { return entry.playback.asset.url }
+        streams[source] = nil
+        if let job = streamJobs[source] {
+            let playback = try await job.value
+            streams[source] = (fingerprint, playback)
+            return playback.asset.url
+        }
+        let job = Task.detached(priority: priority) {
+            try GMStreamingEngine.makePlayback(input: source.path, engine: .loopback)
+        }
+        streamJobs[source] = job
+        defer { streamJobs[source] = nil }
+        let playback = try await job.value
+        streams[source] = (fingerprint, playback)
+        return playback.asset.url
+    }
+
+    private func trimStreams() {
+        for source in Array(streams.keys) where source != activeSource && source != warmSource {
+            streams[source] = nil
         }
     }
 

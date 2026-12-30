@@ -26,7 +26,22 @@ final class InlineMediaPreparationTests: XCTestCase {
         process.waitUntilExit()
         guard process.terminationStatus == 0 else { throw XCTSkip("H.264 fixture encoder unavailable") }
         let original = try Data(contentsOf: source)
-        let preparation = InlineMediaPreparation(cacheRoot: root.appendingPathComponent("cache"))
+        let streaming = InlineMediaPreparation()
+        await streaming.prewarm(source)
+        let streamURL = try await streaming.prepare(source)
+        XCTAssertEqual(streamURL.pathExtension, "m3u8")
+        let playlist = try String(contentsOf: streamURL)
+        XCTAssertTrue(playlist.contains("#EXTM3U"))
+        let streamedPlayer = AVPlayer(url: streamURL)
+        streamedPlayer.play()
+        for _ in 0..<160 {
+            if streamedPlayer.currentItem?.status != .unknown { break }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTAssertEqual(streamedPlayer.currentItem?.status, .readyToPlay, streamedPlayer.currentItem?.error?.localizedDescription ?? "HLS should be ready")
+        streamedPlayer.pause()
+
+        let preparation = InlineMediaPreparation(cacheRoot: root.appendingPathComponent("cache"), useStreaming: false)
         await preparation.prewarm(source)
         let output = try await preparation.prepare(source)
         XCTAssertEqual(output.pathExtension, "mp4")

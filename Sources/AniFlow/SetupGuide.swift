@@ -40,7 +40,7 @@ struct SetupGuide: View {
                     case 2:
                         Text("Optional connections").font(.title.bold())
                         Text("Local playback works without a download client. For your own authorized torrent files, connect qBittorrent’s Web UI in Advanced settings. Enable its Web UI in qBittorrent, then enter its address and credentials in Cairo.")
-                        Text("Link a local video from an episode’s detail page. IINA can play MKV and other formats externally. For existing IINA sessions, see the playback tracking instructions in Settings. Connect MyAnimeList to sync after you explicitly mark episodes watched.")
+                        Text("Link a local video from an episode’s detail page. Cairo streams local MKV files directly in the embedded player. IINA remains optional for external playback; see its tracking instructions in Settings. Connect MyAnimeList to sync after you explicitly mark episodes watched.")
                         Button("Open connection settings") { dismiss(); store.settings = true }.buttonStyle(GlowButtonStyle())
                     default:
                         Text("Your data stays yours").font(.title.bold())

@@ -1,0 +1,3 @@
+Vendored GMPlayerKit from https://github.com/gastonmorixe/GMPlayer at commit 3da8bda9d557c61837fb2e4c97ed662219283043.
+GMPlayerKit: MIT. FFmpeg 8.1.1: LGPL-2.1-or-later.
+The reproducible FFmpeg build script is in Vendor/GMPlayer/Scripts/build-ffmpeg.sh.
