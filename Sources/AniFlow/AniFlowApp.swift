@@ -93,6 +93,8 @@ struct MainView: View {
     @State private var pageIndex = 0
     @State private var animateEntrance = false
     @State private var searchExpanded = false
+    @State private var toastMenuOpen = false
+    @State private var toastMenuRevealed = 0
     @State private var globalQuery = ""
     @State private var animeMatches: [DiscoveryAnime] = []
     @State private var searching = false
@@ -238,11 +240,13 @@ struct MainView: View {
     private var isDetailPage: Bool { section == .detail }
     private var toolbar: some View {
         HStack(spacing: 8) {
-            KairoMark(color: look.style.accent)
-                .frame(width: 26, height: 26)
-                .padding(8)
-                .modifier(FloatingToolbarSurface())
-                .accessibilityLabel("Cairo")
+            Button { toggleToastMenu() } label: {
+                KairoMark(color: look.style.accent).frame(width: 26, height: 26).padding(8)
+            }
+            .buttonStyle(.plain)
+            .modifier(FloatingToolbarSurface())
+            .accessibilityLabel(toastMenuOpen ? "Close Cairo menu" : "Open Cairo menu")
+            .help("Cairo quick menu")
             if pageIndex > 0 || pageIndex + 1 < pages.count {
                 HStack(spacing: 4) {
                     if pageIndex > 0 {
@@ -287,6 +291,14 @@ struct MainView: View {
                 .menuStyle(.borderlessButton).fixedSize().help("More actions")
                 .padding(8).modifier(FloatingToolbarSurface())
             SupportCoffeeButton()
+        }
+        .overlay(alignment: .topLeading) {
+            if toastMenuOpen {
+                toastQuickMenu
+                    .padding(.leading, 14).padding(.top, 58)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .zIndex(20)
+            }
         }
         .overlay(alignment: .topTrailing) {
             if searchExpanded && !globalQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -394,6 +406,65 @@ struct MainView: View {
         }
     }
 
+    private var toastQuickMenu: some View {
+        HStack(alignment: .top, spacing: 10) {
+            VStack(spacing: 5) {
+                ForEach(Array(quickDestinations.enumerated()), id: \.offset) { index, destination in
+                    Button {
+                        withAnimation(motionAnimation) { toastMenuOpen = false }
+                        destination.action()
+                    } label: {
+                        Label(destination.title, systemImage: destination.icon)
+                            .font(.system(size: 12, weight: .semibold))
+                            .frame(width: 165, alignment: .leading)
+                            .padding(.horizontal, 12).padding(.vertical, 10)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .background(look.style.foreground.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+                    .offset(y: index < toastMenuRevealed ? 0 : -14)
+                    .opacity(index < toastMenuRevealed ? 1 : 0)
+                    .allowsHitTesting(index < toastMenuRevealed)
+                }
+            }
+            .padding(9)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 17))
+            .overlay(RoundedRectangle(cornerRadius: 17).strokeBorder(look.style.accent.opacity(0.35), lineWidth: 0.8))
+            .shadow(color: .black.opacity(0.22), radius: 15, y: 7)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Cairo quick menu")
+    }
+    private var quickDestinations: [(title: String, icon: String, action: () -> Void)] {
+        var result: [(String, String, () -> Void)] = [
+            ("Anime", "sparkle.magnifyingglass", { navigate(.discover) }),
+            ("Library", "square.grid.2x2", { navigate(.library) }),
+            ("Schedule", "calendar", { navigate(.schedule) }),
+            ("Downloads", "arrow.down.circle", { navigate(.downloads) }),
+            ("Settings", "gearshape", { store.settings = true })
+        ]
+        if let id = store.playerItem?.seriesID {
+            result.insert(("Now playing", "play.rectangle", { openSeries(id) }), at: 1)
+        }
+        return result
+    }
+    private func toggleToastMenu() {
+        if toastMenuOpen {
+            withAnimation(motionAnimation) { toastMenuOpen = false }
+            toastMenuRevealed = 0
+            return
+        }
+        toastMenuRevealed = 0
+        withAnimation(motionAnimation) { toastMenuOpen = true }
+        let count = quickDestinations.count
+        guard !reduceMotion else { toastMenuRevealed = count; return }
+        for step in 1...count {
+            DispatchQueue.main.asyncAfter(deadline: .now() + Double(step) * 0.055) {
+                guard toastMenuOpen else { return }
+                withAnimation(.easeOut(duration: 0.2)) { toastMenuRevealed = step }
+            }
+        }
+    }
     private var dockPage: some View {
         GeometryReader { geometry in
             let narrow = geometry.size.width < 760
