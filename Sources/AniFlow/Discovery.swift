@@ -438,7 +438,7 @@ struct DiscoveryHome: View {
                 LinearGradient(colors: [.black.opacity(0.58), .clear], startPoint: .leading, endPoint: .trailing)
                 VStack(alignment: .leading, spacing: 9) {
                     Text("FEATURED SERIES").font(.system(size: 10, weight: .bold)).tracking(2.2).foregroundStyle(.white.opacity(0.8))
-                    Text(item.name).font(.system(size: 32, weight: .semibold)).tracking(-0.9).foregroundStyle(.white).lineLimit(2)
+                    TitleArtwork(title: item.name, id: .anime(item))
                     Text((item.genres ?? []).prefix(4).joined(separator: "  ·  ")).font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.8))
                     HStack(spacing: 9) {
                         Button { showCatalog(item) } label: { Label("View details", systemImage: "info.circle") }
@@ -513,6 +513,7 @@ struct DiscoveryHome: View {
                                     Image(systemName: "play.circle.fill").font(.system(size: 34)).foregroundStyle(.white)
                                 }.clipShape(RoundedRectangle(cornerRadius: 12)).overlay { ArtworkOutline(radius: 12) }
                             }.buttonStyle(.plain)
+                                .accessibilityLabel("Play \(item.series.title), episode \(item.episode.number)")
                             ProgressView(value: item.progress.fraction)
                             Button { openSeries(item.series.id) } label: { Text(item.series.title).font(.callout.weight(.semibold)).lineLimit(1) }.buttonStyle(.plain)
                             Text("Episode \(item.episode.number) · \(Int(item.progress.fraction * 100))%").font(.caption).foregroundStyle(.secondary)

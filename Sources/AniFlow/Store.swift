@@ -7,6 +7,10 @@ import AppKit
     @Published var releases: [Release] = []
     @Published var torrents: [Torrent] = []
     @Published var transferError: String?
+    @Published var modifyingTransfers = false
+    @Published var removeWhenComplete = Set(UserDefaults.standard.stringArray(forKey: "transfers.removeWhenComplete") ?? []) {
+        didSet { UserDefaults.standard.set(removeWhenComplete.sorted(), forKey: "transfers.removeWhenComplete") }
+    }
     @Published var releaseCheckMessage = "Release checks have not run yet."
     @Published var checkingReleases = false
     @Published var releaseNavigation: UUID?
@@ -24,6 +28,7 @@ import AppKit
     @Published var lastCheck: Date?
     @Published var connectionIssue: String?
     @Published var preparingPlayback = false
+    @Published var preparationProgress: Double?
     let playback = PlaybackSession()
     var inlineQueue: [PlayerItem] = []
     @Published var playerItem: PlayerItem?
@@ -179,13 +184,14 @@ import AppKit
         try await api.add(release, series: current, prefs: library.preferences)
         _ = library.confirmAcceptedDownload(release, seriesID: series.id, episode: series.nextEpisode)
         save()
+        await refreshTorrents(silent: true)
     }
     func pollTransferStatus() async {
-        guard library.series.contains(where: { $0.downloads.contains(where: { !$0.hash.hasPrefix("local:") && $0.localPath == nil }) }) else { return }
+        guard !removeWhenComplete.isEmpty || library.series.contains(where: { $0.downloads.contains(where: { !$0.hash.hasPrefix("local:") && $0.localPath == nil }) }) else { return }
         await refreshTorrents(silent: true)
     }
     func refreshTorrents(silent: Bool = false) async {
-        guard !refreshingTransfers else { return }
+        guard !refreshingTransfers, !modifyingTransfers else { return }
         refreshingTransfers = true; defer { refreshingTransfers = false }
         do {
             torrents = try await api.torrents(library.preferences)
@@ -200,6 +206,21 @@ import AppKit
                         save()
                     }
                 }
+            }
+            let present = Set(torrents.map(\.hash))
+            if !removeWhenComplete.isSubset(of: present) { removeWhenComplete.formIntersection(present) }
+            let ready = torrents.filter { torrent in
+                removeWhenComplete.contains(torrent.hash) && torrent.progress >= 1
+                    && !torrent.state.hasPrefix("checking") && torrent.state != "moving"
+                    && !library.series.contains { series in
+                        series.downloads.contains { $0.hash.lowercased() == torrent.hash.lowercased() && $0.localPath == nil }
+                    }
+            }
+            if !ready.isEmpty {
+                try await api.changeTransfers(.remove, hashes: ready.map(\.hash), prefs: library.preferences)
+                let removed = Set(ready.map(\.hash))
+                removeWhenComplete.subtract(removed)
+                torrents.removeAll { removed.contains($0.hash) }
             }
             connectionIssue = nil
             transferError = nil

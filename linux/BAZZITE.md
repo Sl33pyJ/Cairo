@@ -1,5 +1,8 @@
 # Cairo on Bazzite
 
+> [!WARNING]
+> Cairo for Linux is still under development. The Linux client has a smaller feature set than the macOS app.
+
 ## Install
 
 Use Desktop Mode on Bazzite. Open the Cairo releases page or GitHub Actions.

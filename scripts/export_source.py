@@ -19,6 +19,9 @@ files = [root / p for p in (
     "docs/DesignReview.md", "docs/ReleaseChecklist.md",
     "Art/Cairo.png", "Art/Series.png", "Art/Settings.png", "Art/ShowcaseLandscape.png",
     "Art/Cairo-preview.gif", "Art/Cairo-preview.mp4",
+    "Art/Cairo-identity.svg", "Art/Coffee.svg", "Art/Player.png", "Art/Themes.gif",
+    "Art/Menu-Stack.png", "Art/Menu-Row.png", "Art/Menu-Fan.png",
+    "docs/Sl33py_Builds_Visual_System.md", "linux/README.md", "linux/BAZZITE.md",
     "ThirdParty/Monkeytype-NOTICE.txt", "ThirdParty/GPL-3.0.txt"
 )]
 files += list((root / "Sources").rglob("*.swift"))

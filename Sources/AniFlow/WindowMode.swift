@@ -38,12 +38,12 @@ import Combine
                 .environmentObject(store).environmentObject(look).environmentObject(self)
                 .environment(\.inMenuPanel, true)
                 .preferredColorScheme(look.style.scheme).tint(look.style.accent)
-                .frame(minWidth: 920, idealWidth: 1100, minHeight: 650, idealHeight: 740)
+                .frame(minWidth: 920, idealWidth: 1280, minHeight: 650, idealHeight: 860)
         )
         let panel = NSPopover()
         panel.behavior = .applicationDefined
         panel.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        panel.contentSize = NSSize(width: 1100, height: 740)
+        panel.contentSize = NSSize(width: 1280, height: 860)
         panel.contentViewController = host
         popover = panel
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -169,8 +169,8 @@ import Combine
         if !popover.isShown {
             if let screen = button.window?.screen {
                 let visible = screen.visibleFrame
-                popover.contentSize = NSSize(width: min(1100, max(920, visible.width - 30)),
-                                             height: min(740, max(650, visible.height - 30)))
+                popover.contentSize = NSSize(width: min(1280, max(920, visible.width - 30)),
+                                             height: min(860, max(650, visible.height - 30)))
             }
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         }

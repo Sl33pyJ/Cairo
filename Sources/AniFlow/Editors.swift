@@ -110,6 +110,8 @@ struct SettingsView: View {
     @State private var status = ""
     @AppStorage("window.dockLabels") private var sidebarExpanded = false
     @AppStorage("window.recentLibrary") private var recentLibrary = true
+    @AppStorage("comments.hideUnwatched") private var hideUnwatched = true
+    @AppStorage("appearance.titleLogos") private var titleLogos = true
     @AppStorage("library.grid.density") private var density = "Comfortable"
     @AppStorage("library.grid.status") private var libraryStatus = "All"
     @AppStorage("library.grid.sort") private var librarySort = "Title"
@@ -162,6 +164,8 @@ struct SettingsView: View {
                             CacheSettings()
                         case .library:
                             SettingsGroup("Library view") {
+                                SettingToggle("Title logos", isOn: $titleLogos)
+                                SettingToggle("Hide unwatched episode comments", isOn: $hideUnwatched)
                                 SettingPicker("Poster density", selection: $density) {
                                     ForEach(["Compact", "Comfortable", "Large"], id: \.self) { Text($0).tag($0) }
                                 }.pickerStyle(.segmented)
@@ -346,7 +350,7 @@ struct SettingsView: View {
                 VStack(alignment: .leading) {
                     HStack { Text("Transfers").font(.title2.bold()); Spacer(); Button("Done") { showTransfers = false } }
                     DownloadsView()
-                }.padding(24).frame(width: 720, height: 520)
+                }.padding(24).frame(width: 900, height: 560)
             }
             .onExitCommand { close() }
             .onAppear { if startInStorage { page = .storage } }

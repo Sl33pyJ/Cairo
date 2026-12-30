@@ -1,61 +1,107 @@
-<p align="center">
-  <img src="Art/Cairo-identity.svg" alt="Cairo — an outlined toast and bear on a dark background" width="100%">
-</p>
+<p align="center"><img src="Art/Cairo-identity.svg" width="100%" alt="Cairo — a personal library by Sleepy Builds"></p>
+<p align="center"><b>Your anime. Your colours. Your place to unwind.</b><br>A desktop library that puts your local collection and the next episode within reach.</p>
+<p align="center"><a href="https://github.com/Sl33pyJ/Cairo/releases/tag/v0.3.13"><b>Download for macOS</b></a> · <a href="#inside-cairo">Take a look</a> · <a href="#whats-new">What’s new</a> · <a href="linux/BAZZITE.md">Bazzite guide</a></p>
 
-<h1 align="center">Cairo</h1>
-<p align="center"><b>A personal anime library for macOS and Linux.</b><br>
-Discover titles, organize local episodes and keep track of what you watch.</p>
+> [!WARNING]
+> **Linux is still under development and is not yet fully built.** It does not have feature or visual parity with macOS. Bazzite builds are experimental test previews; expect missing features and rough edges. **macOS is the primary, fully built version.** Screenshots and feature previews below show the macOS app.
 
-<p align="center">
-  <a href="https://github.com/Sl33pyJ/Cairo/releases">Download releases</a> ·
-  <a href="#features">Features</a> · <a href="#install">Install</a> ·
-  <a href="#appearance">Appearance</a> · <a href="#support">Support</a>
-</p>
+This is the **public, anime edition** of Cairo.
 
----
+## Inside Cairo
 
-## Features
+<p align="center"><img src="Art/Cairo-preview.gif" width="100%" alt="MacOS demo: title page, embedded player and appearance settings"></p>
 
-| Area | What Cairo offers |
+An animated gallery of macOS demo captures. A quiet glass interface, floating navigation, artwork that gets room to breathe, and a player that stays with you while you browse. The previews use original demo artwork and a fictional library, with no personal watch history or downloaded media.
+
+| Your collection | Keep watching |
 | --- | --- |
-| Discover | Search titles, browse genres and inspect available series information. |
-| Library | Track watching progress, link local episodes and organize your collection. |
-| Playback | Play compatible local video inline, resume playback and use full screen. Codec support depends on the platform. |
-| Schedule | View upcoming episodes for followed series. |
-| Appearance | Adjust colors, glass, motion and transparency to suit your desktop. |
-| Optional tools | Transfer connections and synchronization are available in advanced settings. |
+| ![Title page](Art/Series.png) | ![Embedded player](Art/Player.png) |
 
-## Install
+[Watch the silent preview](Art/Cairo-preview.mp4) · [See the visual system](docs/Sl33py_Builds_Visual_System.md)
 
-Open the [Releases page](https://github.com/Sl33pyJ/Cairo/releases) and choose a build for your platform.
+## What’s new
 
-### macOS
+- **Watch and browse together.** Keep video pinned above the page, drag its divider to resize, switch to a compact player and return to the playing title. Comments and the rest of the library stay accessible below.
+- **Immersive fullscreen.** Transport, toast settings and timed skip controls fade together after three seconds of inactivity. Move the pointer to bring them back; an open settings menu stays visible.
+- **A toast menu for playback.** Choose Stack, Row or Fan layouts. Select available audio and subtitle tracks, adjust text subtitle size and background, playback speed and volume. On macOS 26+, choose automatic, HDR or SDR output. HDR requires compatible content and display hardware; earlier macOS versions manage it automatically.
+- **Skip when timestamps exist.** Intro and outro actions appear only within a supplied skip interval. Optional automatic skipping remains available.
+- **Personal palettes.** Search the theme library, favourite themes and save favourite custom accent swatches. Keep colour, blur, surface and motion preferences together.
+- **Artwork with character.** High-resolution backdrops, subtle borders, hover glow and title logos where metadata supplies them, with readable text as the fallback.
+- **Individual transfer controls.** Optional advanced integrations include stop, resume and remove icons on each transfer, multiple selection, seeding controls and removal on completion. Keeping media and deleting media are separate choices.
 
-Use the macOS download for macOS 14 or newer. Open Cairo and use its menu bar icon to show or hide the library.
+## Make it yours
 
-### Linux
+<p align="center"><img src="Art/Themes.gif" width="100%" alt="Cairo macOS theme preview: Ember, Violet, Midnight and Pearl"></p>
 
-Download the package matching your CPU architecture. For an AppImage, make it executable and open it.
+Light or dark, understated or colourful. Theme and accent favourites keep your preferred combinations close. Adjust transparency, system blur, hover lighting, artwork visibility and motion to suit your screen. Reduced motion is respected by the playback menu and transitions.
 
-~~~sh
-chmod +x Cairo-x86_64.AppImage
-./Cairo-x86_64.AppImage
-~~~
+<details><summary><b>Appearance settings</b></summary>
 
-If your desktop cannot run AppImages, extract the portable archive and run `Cairo/AppRun`. Keep the extracted folder together. See the [Linux guide](linux/README.md) for requirements and desktop notes.
+![Theme library and favourites](Art/Settings.png)
 
-## Appearance
+The toast mascot is Cairo’s default. Bear, books, film and flame menu-bar icons are also available, with configurable activity animations. Navigation dock preferences stay in Settings.
 
-Cairo’s original outlined toast is the default mark. The menu icon can be changed in Appearance settings, with a bear and other options available. Current development builds also offer floating navigation layouts and palette-aware artwork borders.
+</details>
 
-## Privacy and artwork
+<details><summary><b>Three playback-menu layouts</b></summary>
 
-Library records and playback positions are stored locally. Catalog searches and artwork requests contact their respective metadata services. Optional integrations require separate configuration. Artwork and titles belong to their respective owners.
+| 1 · Stack | 2 · Row | 3 · Fan |
+| --- | --- | --- |
+| ![Stack menu](Art/Menu-Stack.png) | ![Row menu](Art/Menu-Row.png) | ![Fan menu](Art/Menu-Fan.png) |
 
-## Build from source
+Open the toast inside the player, then **Menu → Layout**. These are rendered UI previews with demo imagery and a synthetic intro interval. Actual track choices and skip actions depend on the video.
 
-On macOS, install the Swift toolchain and run `./build.sh`. On Linux, follow the [build instructions](linux/README.md). Development changes may precede the latest published release.
+</details>
 
-## Support
+## At home in your library
 
-Cairo is an independent Sleepy Builds project. If you enjoy it, you can [support development on Ko-fi](https://ko-fi.com/sl33pyt0ast).
+| Feature | What it does |
+| --- | --- |
+| Explore | Search titles, browse genres, inspect artwork and metadata, and keep a watchlist. |
+| Local episodes | Scan and link your files, organize episodes, keep progress and resume watching. |
+| Comments | Read available community discussions with a spoiler guard for unwatched episodes. |
+| Playback | Embedded video, compact mode, fullscreen, seek controls, autoplay and optional next episode. |
+| Storage | Review artwork-cache use and clear regenerable cache without removing library media. |
+| Menu bar | Open Cairo from its menu icon; choose window behaviour and activity animation in Settings. |
+| Optional integrations | Configure transfer clients under Advanced. qBittorrent controls require its Web UI to be enabled and reachable. |
+
+## Download & install
+
+### macOS — primary build
+
+1. Download the macOS ZIP from [the release page](https://github.com/Sl33pyJ/Cairo/releases/tag/v0.3.13).
+2. Extract **Cairo.app**, move it to **Applications**, and open it.
+3. Choose your library location and appearance in Settings. Advanced transfer integrations are optional.
+
+Requires **macOS 14 or newer and Apple Silicon** for the downloadable build. These builds are ad hoc signed, not Apple-notarized; macOS may ask you to review the app in **System Settings → Privacy & Security**. Local playback depends on the media format. FFmpeg may be needed to prepare formats that AVFoundation cannot play directly.
+
+### Linux / Bazzite — development preview
+
+> [!WARNING]
+> **Not a finished Linux release.** The Linux app uses a separate Qt implementation. macOS features shown here are not a promise of Linux support or parity.
+
+Use the [existing Linux preview downloads](https://github.com/Sl33pyJ/Cairo/releases/tag/v0.3.12) for testing. Start with the [Bazzite installation and requirements guide](linux/BAZZITE.md), or the [Linux development guide](linux/README.md) to build from source. Use the x86_64 package for a typical Intel/AMD Bazzite computer; use aarch64 only for ARM hardware. Report the desktop session, app version and steps when filing a Linux issue.
+
+## Build & contribute
+
+With Xcode command line tools and Swift 6 installed:
+
+```sh
+swift test
+./build.sh
+```
+
+The app is written in SwiftUI and AppKit on macOS, with a separate Python/Qt Linux client. Open a branch from `main`, keep changes focused and include reproduction steps or screenshots for UI changes. GitHub Actions checks macOS and Linux independently. [Build runs](https://github.com/Sl33pyJ/Cairo/actions) include test artifacts; a successful CI run is not a full Bazzite hardware certification.
+
+## Privacy & credits
+
+Your library and preferences are stored locally. Metadata, artwork, discussion and optional account integrations contact their respective providers. Only use media you are authorized to access. Nothing in Cairo grants rights to third-party media or artwork. Cached images can be regenerated; your video files are not treated as disposable cache.
+
+Cairo’s original toast and bear artwork, demo landscape and visual system are included in this repository. Third-party notices are retained in [ThirdParty](ThirdParty). Download builds only from this repository’s releases or Actions.
+
+## Buy me a coffee
+
+Cairo is made by **sl33py_builds**. If it makes your evenings a little nicer, a coffee helps support the next update.
+
+<p align="center"><a href="https://ko-fi.com/sl33pyt0ast"><img src="Art/Coffee.svg" width="480" alt="Buy me a coffee — support sl33py_builds on Ko-fi"></a></p>
+<p align="center"><a href="https://github.com/Sl33pyJ/Cairo/releases">Release notes</a> · <a href="https://github.com/Sl33pyJ/Cairo/issues">Feedback</a> · <a href="https://ko-fi.com/sl33pyt0ast">Buy me a coffee</a></p>

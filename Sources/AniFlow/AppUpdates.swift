@@ -35,7 +35,7 @@ struct ReleaseVersion: Comparable {
     @AppStorage("updates.previews") var previews = true
     private var timer: Task<Void, Never>?
     private var lastAttempt: Date?
-    var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.3.11" }
+    var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.3.13" }
     var privateBuild: Bool { Bundle.main.object(forInfoDictionaryKey: "CairoPrivate") as? Bool == true }
     func start() {
         guard timer == nil, !Store.isDesignDemo, !privateBuild else { return }

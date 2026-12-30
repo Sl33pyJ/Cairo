@@ -61,6 +61,10 @@ struct DetailView: View {
     @State private var episodePage = 0
     @State private var episodeLayout: EpisodeLayout = .cards
     @AppStorage("player.lightsOff") private var lightsOff = false
+    private var inlineItem: PlayerItem? {
+        guard active, !mode.playerDetached, store.playerItem?.seriesID == series.id else { return nil }
+        return store.playerItem
+    }
     private var contentBrightness: Double { lightsOff && store.playerItem?.seriesID == series.id ? 0.22 : 1 }
     private var accent: Color { look.style.accent }
     private var number: Int {
@@ -90,34 +94,39 @@ struct DetailView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     MediaHeroMarker()
-                    if active, !mode.playerDetached, let item = store.playerItem, item.seriesID == series.id {
-                        NativePlayer(item: item).id(item.id).id("inline-player")
+                    if inlineItem != nil {
+                        HStack(spacing: 18) {
+                            Button("Overview", systemImage: "text.alignleft") { reader.scrollTo("overview", anchor: .top) }
+                            Button("Episodes", systemImage: "list.bullet") { reader.scrollTo("episodes", anchor: .top) }
+                            Button("Comments", systemImage: "bubble.left.and.bubble.right") { reader.scrollTo("comments", anchor: .top) }
+                        }
+                        .buttonStyle(GlowButtonStyle(compact: true))
                     }
-                    seriesPanel.opacity(contentBrightness)
+                    seriesPanel.id("overview").opacity(contentBrightness)
                     extrasPanel.opacity(contentBrightness)
                     if !series.malID.isEmpty || !series.downloads.isEmpty {
-                        episodePanel.opacity(contentBrightness)
+                        episodePanel.opacity(contentBrightness).id("episodes")
                         episodeGrid.opacity(contentBrightness)
                     }
-                    CommunityComments(series: series, episode: number).opacity(contentBrightness)
+                    CommunityComments(series: series, episode: number)
+                        .opacity(contentBrightness).id("comments")
                     if catalog == nil { releasePanel }
                 }.padding(.horizontal, 22).padding(.bottom, 84)
                     .background { ScrollPositionReader(memory: scrollMemory) }
             }
-            .mediaDetailHeader(title: series.title, subtitle: [catalog?.formatLabel ?? details?.type, catalog?.seasonYear.map(String.init) ?? details?.year.map(String.init)].compactMap { $0 }.joined(separator: " · ")) {
+            .mediaDetailHeader(
+                title: series.title,
+                artworkID: .anime(mal: Int(series.malID), aniList: catalog?.id),
+                subtitle: [catalog?.formatLabel ?? details?.type,
+                           catalog?.seasonYear.map(String.init) ?? details?.year.map(String.init)]
+                    .compactMap { $0 }.joined(separator: " · "),
+                playing: inlineItem != nil
+            ) {
                 if let banner = series.bannerURL { RemoteArtwork(url: banner, maxPixels: 1200) }
                 else { LocalPoster(series: series) }
             }
-            .onAppear {
-                if active, let item = store.playerItem, item.seriesID == series.id {
-                    selection = item.episode.number
-                    DispatchQueue.main.async { reader.scrollTo("inline-player", anchor: .top) }
-                }
-            }
-            .onChange(of: store.playerItem?.id) { _, id in
-                if active, id != nil, store.playerItem?.seriesID == series.id {
-                    withAnimation(look.pageAnimation) { reader.scrollTo("inline-player", anchor: .top) }
-                }
+            .onChange(of: inlineItem?.id, initial: true) { _, _ in
+                if let item = inlineItem { selection = item.episode.number }
             }
             .onChange(of: store.releases.count) { _, count in
                 if count > 0 { showReleases = true; reader.scrollTo("releases", anchor: .top) }
@@ -229,6 +238,12 @@ struct DetailView: View {
                     else { Button("Mark watched") { Task { await store.markWatched(record, series: series) } }.buttonStyle(GlowButtonStyle(compact: true)) }
                 }
             }
+            if let transfer = store.torrents.first(where: { $0.hash.caseInsensitiveCompare(episode(number).hash) == .orderedSame }) {
+                HStack {
+                    ProgressView(value: min(1, max(0, transfer.progress))).tint(accent)
+                    TransferControls(items: [transfer])
+                }
+            }
             if let aired = info?.aired { Label(String(aired.prefix(10)), systemImage: "calendar").font(.caption).foregroundStyle(.secondary) }
             if let synopsis = info?.synopsis, !synopsis.isEmpty {
                 Text(synopsis).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
@@ -319,6 +334,13 @@ struct DetailView: View {
                             }.frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
                             .contentShape(Rectangle())
                         }.buttonStyle(.plain)
+                        if let transfer = store.torrents.first(where: { $0.hash.caseInsensitiveCompare(episode(n).hash) == .orderedSame }) {
+                            HStack(spacing: 6) {
+                                ProgressView(value: min(1, max(0, transfer.progress))).tint(accent)
+                                Text("\(Int(transfer.progress * 100))%").font(.caption2).monospacedDigit()
+                                TransferControls(items: [transfer])
+                            }.padding(.top, 6)
+                        }
                         if store.videoURL(episode(n)) != nil {
                             HStack {
                                 Spacer()

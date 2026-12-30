@@ -75,6 +75,8 @@ enum SettingHelp {
         "Transparency level": "Adjust how much of the background shows through translucent surfaces.",
         "Artwork visibility": "Adjust the strength of the blurred series artwork behind the interface.",
         "Glow intensity": "Adjust the brightness of hover highlights.",
+        "Title logos": "Show available title artwork on banners. Cairo uses text when a logo is unavailable.",
+        "Hide unwatched episode comments": "Hide episode discussions until you mark the episode watched or choose Reveal comments. General discussions can still contain spoilers.",
         "Poster density": "Set the size and spacing of posters in the library.",
         "Status filter": "Choose which watch statuses appear in the library.",
         "Sort order": "Choose how library entries are ordered.",

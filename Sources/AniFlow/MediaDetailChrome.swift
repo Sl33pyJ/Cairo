@@ -77,46 +77,55 @@ private struct MediaScrollObserver: NSViewRepresentable {
     static func dismantleNSView(_ view: Marker, coordinator: ()) { view.detach() }
 }
 
-/// Artwork occupies layout space above the scroll viewport.
 struct CollapsingMediaHeader<Artwork: View>: ViewModifier {
+    let playing: Bool
     let title: String
+    let artworkID: TitleArtworkID
     let subtitle: String?
     @ViewBuilder var artwork: () -> Artwork
     @StateObject private var tracker = MediaScrollTracker()
 
     func body(content: Content) -> some View {
         VStack(spacing: 0) {
-            GeometryReader { geo in
-                ZStack(alignment: .bottomLeading) {
-                    artwork()
-                        .frame(width: geo.size.width, height: geo.size.height)
-                        .clipped()
-                    LinearGradient(colors: [.black.opacity(0.08), .black.opacity(0.76)],
-                                   startPoint: .topTrailing, endPoint: .bottomLeading)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(title)
-                            .font(.system(size: 30 - 12 * tracker.collapse, weight: .bold))
-                            .lineLimit(1)
-                            .accessibilityAddTraits(.isHeader)
-                        if let subtitle, !subtitle.isEmpty {
-                            Text(subtitle).font(.system(size: 13, weight: .medium))
-                                .foregroundStyle(.white.opacity(0.85)).lineLimit(1)
-                        }
-                    }
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 24).padding(.bottom, 10)
-                }.clipped()
+            if !playing {
+                banner.frame(height: 320 - 208 * tracker.collapse)
+                    .clipped()
             }
-            .frame(height: 320 - 208 * tracker.collapse)
             content.environment(\.mediaScrollTracker, tracker)
+        }
+    }
+
+    private var banner: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .bottomLeading) {
+                artwork()
+                    .frame(width: geo.size.width, height: geo.size.height)
+                    .clipped()
+                LinearGradient(colors: [.black.opacity(0.08), .black.opacity(0.76)],
+                               startPoint: .topTrailing, endPoint: .bottomLeading)
+                VStack(alignment: .leading, spacing: 4) {
+                    TitleArtwork(title: title, id: artworkID,
+                                 height: 110 - 80 * tracker.collapse,
+                                 textSize: 30 - 12 * tracker.collapse)
+                        .accessibilityAddTraits(.isHeader)
+                    if let subtitle, !subtitle.isEmpty {
+                        Text(subtitle).font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.85)).lineLimit(1)
+                    }
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 24).padding(.bottom, 10)
+            }
         }
     }
 }
 
 extension View {
-    func mediaDetailHeader<Artwork: View>(title: String, subtitle: String? = nil,
-                                          @ViewBuilder artwork: @escaping () -> Artwork) -> some View {
-        modifier(CollapsingMediaHeader(title: title, subtitle: subtitle, artwork: artwork))
+    func mediaDetailHeader<Artwork: View>(
+        title: String, artworkID: TitleArtworkID, subtitle: String?, playing: Bool,
+        @ViewBuilder artwork: @escaping () -> Artwork
+    ) -> some View {
+        modifier(CollapsingMediaHeader(playing: playing, title: title, artworkID: artworkID, subtitle: subtitle, artwork: artwork))
     }
 }
 

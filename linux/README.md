@@ -1,5 +1,8 @@
 # Cairo for Linux
 
+> [!WARNING]
+> Cairo for Linux is still under development. The Linux client has a smaller feature set than the macOS app.
+
 Cairo's Linux client uses native Qt 6 widgets and Qt Multimedia. It keeps the
 Cairo library JSON format and supports desktop trays on desktops that provide
 a system tray. On GNOME installations without a tray extension, use the

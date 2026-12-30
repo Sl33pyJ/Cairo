@@ -8,17 +8,19 @@ actor InlineMediaPreparation {
     private let cacheRoot: URL?
     init(cacheRoot: URL? = nil) { self.cacheRoot = cacheRoot }
 
-    func prepare(_ source: URL) async throws -> URL {
+    typealias Progress = @Sendable (Double) -> Void
+
+    func prepare(_ source: URL, progress: @escaping Progress = { _ in }) async throws -> URL {
         guard source.isFileURL, !["mp4", "m4v", "mov"].contains(source.pathExtension.lowercased()) else { return source }
         if let job = jobs[source] { return try await job.value }
         let root = cacheRoot
-        let job = Task.detached(priority: .userInitiated) { try Self.remux(source, cacheRoot: root) }
+        let job = Task.detached(priority: .userInitiated) { try Self.remux(source, cacheRoot: root, progress: progress) }
         jobs[source] = job
         defer { jobs[source] = nil }
         return try await job.value
     }
 
-    private static func remux(_ source: URL, cacheRoot: URL?) throws -> URL {
+    private static func remux(_ source: URL, cacheRoot: URL?, progress: Progress) throws -> URL {
         let fm = FileManager.default
         let paths = [Bundle.main.resourceURL?.appendingPathComponent("ffmpeg").path,
                      "/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg", "/usr/bin/ffmpeg"].compactMap { $0 }
@@ -39,17 +41,20 @@ actor InlineMediaPreparation {
         // Probe only when ffprobe is available alongside ffmpeg.
         let probe = URL(fileURLWithPath: executable).deletingLastPathComponent().appendingPathComponent("ffprobe")
         var videoTag: [String] = []
+        var duration: Double?
         if fm.isExecutableFile(atPath: probe.path) {
             let process = Process(), pipe = Pipe()
             process.executableURL = probe
-            process.arguments = ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name", "-of", "default=nw=1:nk=1", source.path]
+            process.arguments = ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name:format=duration", "-of", "default=nw=1:nk=1", source.path]
             process.standardOutput = pipe
             process.standardError = FileHandle.nullDevice
             if (try? process.run()) != nil {
                 let data = pipe.fileHandleForReading.readDataToEndOfFile()
                 process.waitUntilExit()
-                if String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines) == "hevc" {
-                    videoTag = ["-tag:v", "hvc1"]
+                let fields = String(decoding: data, as: UTF8.self).split(whereSeparator: \.isNewline)
+                if fields.first == "hevc" { videoTag = ["-tag:v", "hvc1"] }
+                if let last = fields.last, let seconds = Double(last), seconds.isFinite, seconds > 0 {
+                    duration = seconds
                 }
             }
         }
@@ -58,10 +63,24 @@ actor InlineMediaPreparation {
         func run(_ arguments: [String]) throws -> Bool {
             let process = Process()
             process.executableURL = URL(fileURLWithPath: executable)
-            process.arguments = arguments
-            process.standardOutput = FileHandle.nullDevice
+            let pipe = Pipe()
+            process.arguments = ["-progress", "pipe:1", "-stats_period", "1"] + arguments
+            process.standardOutput = pipe
             process.standardError = FileHandle.nullDevice
             try process.run()
+            var pending = ""
+            while true {
+                let chunk = pipe.fileHandleForReading.availableData
+                if chunk.isEmpty { break }
+                pending += String(decoding: chunk, as: UTF8.self)
+                while let newline = pending.firstIndex(of: "\n") {
+                    let line = pending[..<newline]
+                    defer { pending.removeSubrange(...newline) }
+                    guard let duration, line.hasPrefix("out_time_us="),
+                          let microseconds = Double(line.dropFirst("out_time_us=".count)) else { continue }
+                    progress(min(0.99, max(0, microseconds / 1_000_000 / duration)))
+                }
+            }
             process.waitUntilExit()
             return process.terminationStatus == 0
         }
@@ -69,6 +88,7 @@ actor InlineMediaPreparation {
         let withSubtitles = common + ["-map", "0:s?"] + encoding + ["-c:s", "mov_text"] + destination
         var succeeded = try run(withSubtitles)
         if !succeeded {
+            progress(0)
             succeeded = try run(common + encoding + ["-sn"] + destination)
         }
         guard succeeded, fm.fileExists(atPath: partial.path) else {

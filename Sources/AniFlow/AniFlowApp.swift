@@ -105,6 +105,18 @@ struct MainView: View {
     @State private var setupOpen = false
     @State private var cleanupOpen = false
     @State private var showStorage = false
+    @State private var compactPlayer: Bool?
+    @State private var playerHeight: CGFloat?
+    @State private var availableHeight: CGFloat = 740
+    private var maximumPlayerHeight: CGFloat { max(250, availableHeight - 300) }
+    private var expandedHeight: CGFloat { min(maximumPlayerHeight, playerHeight ?? 420) }
+    private var animePlayer: PlayerItem? { mode.playerDetached ? nil : store.playerItem }
+    private var playerVisible: Bool { animePlayer != nil }
+    private var playingTitleOpen: Bool {
+        if let animePlayer { return pages[pageIndex].seriesID == animePlayer.seriesID }
+        return false
+    }
+    private var compact: Bool { compactPlayer ?? !playingTitleOpen }
     @StateObject private var cache = CacheMonitor.shared
     @EnvironmentObject var store: Store
     @EnvironmentObject var look: Appearance
@@ -112,20 +124,49 @@ struct MainView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         VStack(spacing: 0) {
+                if playerVisible {
+                    GeometryReader { viewport in
+                        playerPanel
+                            .environment(\.compactPlayback, compact)
+                            .environment(\.togglePlaybackSize, { compactPlayer = !compact })
+                            .environment(\.returnToPlayingTitle, playingTitleOpen ? nil : returnToTitle)
+                            .frame(width: viewport.size.width, height: viewport.size.height)
+                    }
+                    .frame(height: compact ? 200 : expandedHeight)
+                    .padding(.horizontal, 14)
+                    PlayerDivider(height: expandedHeight, maximum: maximumPlayerHeight, compact: compact) { height in
+                        playerHeight = height
+                        compactPlayer = false
+                    }
+                    .transition(.opacity)
+                }
                 dockPage
                 if store.busy || store.preparingPlayback {
                     HStack {
-                        ProgressView().controlSize(.small)
-                        Text(store.preparingPlayback ? "Preparing inline playback…" : store.message).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        if let progress = store.preparationProgress {
+                            ProgressView(value: progress).frame(width: 100)
+                            Text("Preparing video · \(Int(progress * 100))%")
+                        } else {
+                            ProgressView().controlSize(.small)
+                            Text(store.preparingPlayback ? "Preparing video…" : store.message)
+                        }
                         Spacer()
-                    }.padding(10).background(look.style.foreground.opacity(0.035))
+                    }.font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        .padding(10).background(look.style.foreground.opacity(0.035))
                 }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { availableHeight = $0 }
+        .animation(motionAnimation, value: playerVisible)
+        .animation(motionAnimation, value: compact)
+        .onChange(of: pageIndex) { _, _ in compactPlayer = nil }
+        .onChange(of: animePlayer?.id) { _, id in
+            compactPlayer = nil
+        }
         .safeAreaInset(edge: .top, spacing: 0) {
-            if !isDetailPage { toolbar.padding(.horizontal, 14).padding(.top, 8).padding(.bottom, 6) }
+            if !isDetailPage || playerVisible { toolbar.padding(.horizontal, 14).padding(.top, 8).padding(.bottom, 6) }
         }
         .overlay(alignment: .top) {
-            if isDetailPage { toolbar.padding(.horizontal, 14).padding(.top, 10) }
+            if isDetailPage && !playerVisible { toolbar.padding(.horizontal, 14).padding(.top, 10) }
         }
         .allowsHitTesting(!store.settings)
         .accessibilityHidden(store.settings)
@@ -222,6 +263,7 @@ struct MainView: View {
                 } else {
                     Button("Toggle full screen") { NSApp.keyWindow?.toggleFullScreen(nil) }
                 }
+                Button("Downloads") { navigate(.downloads) }
                 Button("Follow anime…") { store.adding = true }
                 Button("Appearance…") { store.settings = true }
                 Button("Setup guide…") { setupOpen = true }
@@ -339,10 +381,23 @@ struct MainView: View {
         }
     }
 
+    private func returnToTitle() {
+        closeSearch()
+        if let item = animePlayer {
+            openSeries(item.seriesID)
+        }
+    }
+
+    @ViewBuilder private var playerPanel: some View {
+        if let item = animePlayer {
+            NativePlayer(item: item).id(item.id)
+        }
+    }
+
     private var dockPage: some View {
         GeometryReader { geometry in
             let narrow = geometry.size.width < 760
-            let layout = look.dockLayout
+            let layout: DockLayout = playerVisible ? .bottom : look.dockLayout
             let rail = dockVisible && (layout == .rail || (layout == .adaptive && narrow))
             let top = dockVisible && layout == .top
             let alignment: Alignment = rail ? .leading : top ? .top : layout == .corner ? .bottomTrailing : .bottom
@@ -354,10 +409,6 @@ struct MainView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .clipped()
             .animation(nil, value: pages[pageIndex].id)
-            .overlay(alignment: .bottomTrailing) {
-                MiniPlaybackBar(session: store.playback, onClose: { store.playerItem = nil })
-                    .padding(.trailing, 16).padding(.bottom, dockVisible ? 68 : 14)
-            }
             .overlay(alignment: alignment) {
                 if dockVisible {
                     CairoDock(layout: layout, narrow: narrow, showLabels: dockLabels, selected: dockSelection,

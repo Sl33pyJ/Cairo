@@ -10,7 +10,7 @@
   </g>
   <text x="332" y="155" fill="#f5eee7" font-family="system-ui, -apple-system, sans-serif" font-size="76" font-weight="650" letter-spacing="-4">Cairo</text>
   <text x="336" y="205" fill="#d2c2b5" font-family="system-ui, -apple-system, sans-serif" font-size="25">Your personal anime library</text>
-  <text x="336" y="251" fill="#a99b90" font-family="system-ui, -apple-system, sans-serif" font-size="17">Sleepy Builds · macOS &amp; Linux</text>
+  <text x="336" y="251" fill="#a99b90" font-family="system-ui, -apple-system, sans-serif" font-size="17">Sleepy Builds · Made for macOS</text>
   <g transform="translate(950 102)">
     <rect width="156" height="156" rx="36" fill="#272523" stroke="#51443a"/>
     <g transform="translate(10 10) scale(1.36)" fill="none" stroke="#c7a486" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round">

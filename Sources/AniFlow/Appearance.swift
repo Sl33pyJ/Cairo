@@ -165,9 +165,17 @@ extension Color {
         animatePages = true; animateSidebar = true; animateControls = true; ambient = true
         refreshQuality = "Display"; scrollEffects = true
     }
+    @Published var favoriteThemes: Set<String> {
+        didSet { defaults.set(favoriteThemes.sorted(), forKey: "appearance.favoriteThemes") }
+    }
+    @Published var favoriteAccents: [Int] {
+        didSet { defaults.set(favoriteAccents, forKey: "appearance.favoriteAccents") }
+    }
     private let defaults: UserDefaults
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        favoriteThemes = Set(defaults.stringArray(forKey: "appearance.favoriteThemes") ?? [])
+        favoriteAccents = defaults.array(forKey: "appearance.favoriteAccents") as? [Int] ?? []
         menuMascot = MenuMascot(rawValue: defaults.string(forKey: "appearance.menuMascot") ?? "") ?? .toast
         dockLayout = DockLayout(rawValue: defaults.string(forKey: "appearance.dockLayout") ?? "") ?? .bottom
         if !defaults.bool(forKey: "appearance.cinemaIntroduced") {

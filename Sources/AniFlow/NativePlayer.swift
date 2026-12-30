@@ -20,14 +20,27 @@ extension Store {
     func playPreferred(_ episode: Episode, series: Series) {
         playInApp(episode, series: series)
     }
+    func preparePlayback(_ url: URL) async throws -> URL {
+        preparingPlayback = true
+        defer {
+            preparingPlayback = false
+            preparationProgress = nil
+        }
+        return try await InlineMediaPreparation.shared.prepare(url) { [weak self] value in
+            Task { @MainActor in
+                guard let self, self.preparingPlayback else { return }
+                self.preparationProgress = value
+            }
+        }
+    }
+
     func playInApp(_ episode: Episode, series: Series) {
         guard let url = videoURL(episode) else { error = "This episode is not available locally."; return }
         guard !preparingPlayback else { return }
-        preparingPlayback = true
         Task { @MainActor in
-            defer { preparingPlayback = false }
+            guard !preparingPlayback else { return }
             do {
-                let ready = try await InlineMediaPreparation.shared.prepare(url)
+                let ready = try await preparePlayback(url)
                 playerItem = PlayerItem(seriesID: series.id, episode: episode, url: ready)
             } catch { self.error = error.localizedDescription }
         }
@@ -41,16 +54,19 @@ struct SkipInterval: Decodable {
     func contains(_ time: Double) -> Bool { time >= interval.startTime && time < interval.endTime }
 }
 
-private struct InlineVideo: NSViewRepresentable {
+struct InlineVideo: NSViewRepresentable {
     let player: AVPlayer
     func makeNSView(context: Context) -> AVPlayerView {
         let view = AVPlayerView()
         view.controlsStyle = .floating
         view.showsFullScreenToggleButton = true
+        view.videoGravity = .resizeAspect
         view.player = player
         return view
     }
-    func updateNSView(_ view: AVPlayerView, context: Context) { view.player = player }
+    func updateNSView(_ view: AVPlayerView, context: Context) {
+        if view.player !== player { view.player = player }
+    }
 }
 
 struct NativePlayer: View {
@@ -70,40 +86,30 @@ struct NativePlayer: View {
     let item: PlayerItem
     private var series: Series? { store.library.series.first { $0.id == item.seriesID } }
     var body: some View {
-        VStack(spacing: 10) {
-            HStack {
-                Label("Episode \(item.episode.number)", systemImage: "play.rectangle.fill").font(.headline)
-                Spacer()
-                Button("Close player", systemImage: "xmark.circle") {
-                    store.playback.close()
-                    if mode.playerDetached { mode.closeDetached() } else { store.playerItem = nil }
-                }
-                    .buttonStyle(GlowButtonStyle(compact: true))
-            }
-            InlineVideo(player: player)
-                .aspectRatio(16/9, contentMode: .fit)
-                .frame(maxHeight: 520)
-                .background(.black)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous)).overlay { ArtworkOutline(radius: 12) }
-            HStack {
-                Toggle("Autoplay", isOn: $autoplay)
-                Toggle("Auto skip", isOn: $autoSkip)
-                Toggle("Auto next", isOn: $autoNext)
-                Toggle("Lights off", isOn: $lightsOff)
+        PlayerPanel(session: store.playback,
+                    title: (series?.title ?? "Anime") + " · Episode \(item.episode.number)",
+                    close: {
+            store.playback.close()
+            if mode.playerDetached { mode.closeDetached() } else { store.playerItem = nil }
+        }) {
+            HStack(spacing: 18) {
+                Toggle("Autoplay", isOn: $autoplay).fixedSize()
+                Toggle("Auto skip", isOn: $autoSkip).fixedSize()
+                Toggle("Auto next", isOn: $autoNext).fixedSize()
+                Toggle("Lights off", isOn: $lightsOff).fixedSize()
                 Spacer()
                 if let activeSkip {
                     Button(activeSkip.skipType == "op" ? "Skip opening" : "Skip ending") { skip(activeSkip) }
                         .buttonStyle(GlowButtonStyle(prominent: true))
                 }
-            }.font(.caption).toggleStyle(MagneticSwitchStyle()).controlSize(.small)
-            Text("Space play/pause · ←/→ seek 10s · M mute · Full screen in video controls")
-                .font(.caption2).foregroundStyle(.secondary)
-        }.padding(14).librarySurface(radius: 14)
+            }
+            .font(.caption).toggleStyle(MagneticSwitchStyle()).controlSize(.small)
+        }
         .onAppear { start() }
         .onDisappear { stop() }
         .background {
             Group {
-                Button("Play or pause") { if player.rate == 0 { player.play() } else { player.pause() } }.keyboardShortcut(.space, modifiers: [])
+                Button("Play or pause") { store.playback.toggle() }.keyboardShortcut(.space, modifiers: [])
                 Button("Seek backward") { seek(by: -10) }.keyboardShortcut(.leftArrow, modifiers: [])
                 Button("Seek forward") { seek(by: 10) }.keyboardShortcut(.rightArrow, modifiers: [])
                 Button("Mute") { player.isMuted.toggle() }.keyboardShortcut("m", modifiers: [])
@@ -169,6 +175,8 @@ struct NativePlayer: View {
         activeSkip = nil
     }
     private func loadSkips() async {
+        intervals = []
+        store.playback.skipIntervals = []
         guard let mal = series?.malID, Int(mal) != nil else { return }
         var duration = 0.0
         for _ in 0..<40 {
@@ -189,6 +197,7 @@ struct NativePlayer: View {
             intervals = try JSONDecoder().decode(Response.self, from: data).results?.filter {
                 $0.interval.startTime >= 0 && $0.interval.endTime > $0.interval.startTime && $0.interval.endTime <= duration
             } ?? []
+            store.playback.skipIntervals = intervals
         } catch { }
     }
 }

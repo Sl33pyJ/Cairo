@@ -31,7 +31,13 @@ struct CommunityComments: View {
     @EnvironmentObject var store: Store
     let series: Series
     let episode: Int
+    @AppStorage("comments.hideUnwatched") private var hideUnwatched = true
+    @State private var revealedEpisode: Int?
     @State private var animeThread = false
+    private var isWatched: Bool {
+        if let record = series.downloads.first(where: { $0.number == episode }) { return record.watched }
+        return series.watchStatus == "completed" || series.watched >= episode
+    }
     @State private var anilistID: Int?
     @State private var failure: String?
     @State private var retry = UUID()
@@ -48,7 +54,14 @@ struct CommunityComments: View {
                     Text("Episode \(episode)").tag(false)
                 }.pickerStyle(.segmented).labelsHidden().frame(width: 220)
             }
-            if let anilistID {
+            if hideUnwatched && !animeThread && !isWatched && revealedEpisode != episode {
+                HStack {
+                    Label("Comments hidden until you watch episode \(episode).", systemImage: "eye.slash")
+                    Spacer()
+                    Button("Reveal comments") { revealedEpisode = episode }
+                        .buttonStyle(GlowButtonStyle(compact: true))
+                }.font(.callout)
+            } else if let anilistID {
                 AniListDiscussion(anilistID: anilistID, episode: animeThread ? nil : episode)
                     .id("\(anilistID)-\(animeThread ? 0 : episode)-\(retry)")
             } else if let failure {
@@ -60,9 +73,13 @@ struct CommunityComments: View {
             HStack {
                 Text("Discussion source · AniList").font(.caption).foregroundStyle(.secondary)
                 Spacer()
+                if hideUnwatched && !animeThread && !isWatched && revealedEpisode == episode {
+                    Button("Hide comments") { revealedEpisode = nil }.font(.caption)
+                }
                 Button("Reload comments") { retry = UUID() }.font(.caption)
             }
         }.padding(16).frame(maxWidth: .infinity, alignment: .leading).librarySurface(radius: 12)
+            .onChange(of: episode) { _, _ in revealedEpisode = nil }
             .task(id: "\(series.malID)-\(retry)") {
                 failure = nil
                 do {

@@ -16,6 +16,7 @@ struct AppearancePanel: View {
     @State private var customOpen = false
     @State private var query = ""
     @State private var brightness = "All"
+    @State private var favoritesOnly = false
     private let roles = ["Background", "Accent", "Highlight", "Text"]
     private var transparencyPosition: Binding<Double> {
         Binding(get: { look.transparencyPosition }, set: { look.transparencyPosition = $0 })
@@ -24,11 +25,17 @@ struct AppearancePanel: View {
         Binding(get: { look.cardSurfaces ? "Glass cards" : "Single surface" },
                 set: { look.cardSurfaces = $0 == "Glass cards" })
     }
-    private var matches: [PaletteEntry] {
-        PaletteEntry.all.filter {
-            (query.isEmpty || $0.name.localizedCaseInsensitiveContains(query)) &&
-            (brightness == "All" || $0.isLight == (brightness == "Light"))
-        }
+    private func matches(_ name: String, light: Bool, id: String) -> Bool {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return (term.isEmpty || name.localizedCaseInsensitiveContains(term))
+            && (brightness == "All" || light == (brightness == "Light"))
+            && (!favoritesOnly || look.favoriteThemes.contains(id))
+    }
+    private var builtIn: [LibraryTheme] {
+        LibraryTheme.allCases.filter { matches($0.rawValue, light: $0.isLight, id: "theme:" + $0.id) }
+    }
+    private var imported: [PaletteEntry] {
+        PaletteEntry.all.filter { matches($0.name, light: $0.isLight, id: "palette:" + $0.id) }
     }
     var body: some View {
         if let embeddedPage {
@@ -135,23 +142,34 @@ struct AppearancePanel: View {
                     SettingInfo("Theme library")
                 }
                 if libraryOpen {
-                    TextField("Search palettes", text: $query).textFieldStyle(.roundedBorder)
+                    Picker("Themes", selection: $favoritesOnly) {
+                        Text("All themes").tag(false)
+                        Text("Favorites").tag(true)
+                    }.pickerStyle(.segmented).labelsHidden()
+                    TextField("Search themes", text: $query).textFieldStyle(.roundedBorder)
                     SettingPicker("Brightness", selection: $brightness) {
                         ForEach(["All", "Dark", "Light"], id: \.self) { Text($0).tag($0) }
                     }.pickerStyle(.segmented)
-                    Text("\(matches.count) imported palettes").font(.caption).foregroundStyle(look.style.muted)
-                    ScrollView {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 135))], spacing: 8) {
-                            ForEach(LibraryTheme.allCases) { theme in
-                                paletteButton(name: theme.rawValue, base: theme.colors.0, accent: theme.colors.1,
-                                              selected: look.imported == nil && look.theme == theme) { look.theme = theme }
+                    if favoritesOnly { accentFavorites }
+                    if builtIn.isEmpty && imported.isEmpty {
+                        Text(favoritesOnly && query.isEmpty ? "Star a theme to save it here." : "No matching themes.")
+                            .font(.caption).foregroundStyle(look.style.muted)
+                    } else {
+                        ScrollView {
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150))], spacing: 8) {
+                                ForEach(builtIn) { theme in
+                                    paletteButton(id: "theme:" + theme.id, name: theme.rawValue,
+                                                  base: theme.colors.0, accent: theme.colors.1,
+                                                  selected: look.imported == nil && look.theme == theme) { look.theme = theme }
+                                }
+                                ForEach(imported) { entry in
+                                    paletteButton(id: "palette:" + entry.id, name: entry.name,
+                                                  base: entry.base, accent: entry.accent,
+                                                  selected: look.imported == entry.id) { look.select(entry) }
+                                }
                             }
-                            ForEach(matches) { entry in
-                                paletteButton(name: entry.name, base: entry.base, accent: entry.accent,
-                                              selected: look.imported == entry.id) { look.select(entry) }
-                            }
-                        }
-                    }.frame(height: 180)
+                        }.frame(height: 180)
+                    }
                 }
                 HStack {
                     Button {
@@ -178,6 +196,7 @@ struct AppearancePanel: View {
                                     look.overrides[role] = value
                                 }
                             ), supportsOpacity: false).labelsHidden()
+                            if role == "Accent" { accentStar(look.colorValue(role)) }
                             Button("Reset") { look.overrides.removeValue(forKey: role) }.disabled(look.overrides[role] == nil)
                         }
                     }
@@ -234,17 +253,77 @@ struct AppearancePanel: View {
             }
         }
     }
-    private func paletteButton(name: String, base: Int, accent: Int, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 7) {
-                Circle().fill(Color(hex: accent)).frame(width: 12, height: 12)
-                Text(name).font(.system(size: 11, weight: .medium)).lineLimit(1)
-                Spacer(minLength: 0)
-                if selected { Image(systemName: "checkmark").font(.caption2.weight(.bold)) }
-            }.padding(8).background(Color(hex: base), in: RoundedRectangle(cornerRadius: 8))
-                .foregroundStyle(Color(hex: PaletteEntry(name: name, base: base, accent: accent, highlight: accent, text: 0).isLight ? 0x202020 : 0xf5f5f5))
-                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(look.style.foreground.opacity(selected ? 0.7 : 0.14)))
-        }.buttonStyle(.plain)
+    private var accentFavorites: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Favorite accents").font(.caption.weight(.semibold))
+                Spacer()
+                Text("Current accent").font(.caption)
+                accentStar(look.colorValue("Accent"))
+            }
+            if !look.favoriteAccents.isEmpty {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 10) {
+                        ForEach(look.favoriteAccents, id: \.self) { value in
+                            let hex = String(format: "#%06X", value)
+                            Button {
+                                look.overrides["Accent"] = value
+                            } label: {
+                                Circle().fill(Color(hex: value)).frame(width: 26, height: 26)
+                                    .overlay {
+                                        if value == look.colorValue("Accent") {
+                                            Image(systemName: "checkmark").foregroundStyle(look.style.onAccent)
+                                        }
+                                    }
+                            }
+                            .buttonStyle(.plain)
+                            .help(hex)
+                            .accessibilityLabel("Apply accent " + hex)
+                            .contextMenu {
+                                Button("Remove from favorites") { look.favoriteAccents.removeAll { $0 == value } }
+                            }
+                        }
+                    }.padding(.vertical, 3)
+                }
+            }
+        }
+    }
+
+    private func accentStar(_ value: Int) -> some View {
+        let saved = look.favoriteAccents.contains(value)
+        let label = saved ? "Remove accent from favorites" : "Favorite accent"
+        return Button {
+            if saved { look.favoriteAccents.removeAll { $0 == value } }
+            else { look.favoriteAccents.insert(value, at: 0) }
+        } label: {
+            Image(systemName: saved ? "star.fill" : "star").foregroundStyle(look.style.accent)
+        }.buttonStyle(.plain).help(label).accessibilityLabel(label)
+    }
+
+    private func paletteButton(id: String, name: String, base: Int, accent: Int, selected: Bool,
+                               action: @escaping () -> Void) -> some View {
+        let saved = look.favoriteThemes.contains(id)
+        let label = saved ? "Unfavorite " + name : "Favorite " + name
+        return HStack(spacing: 6) {
+            Button(action: action) {
+                HStack(spacing: 7) {
+                    Circle().fill(Color(hex: accent)).frame(width: 12, height: 12)
+                    Text(name).font(.system(size: 11, weight: .medium)).lineLimit(1)
+                    Spacer(minLength: 0)
+                    if selected { Image(systemName: "checkmark").font(.caption2.weight(.bold)) }
+                }.contentShape(Rectangle())
+            }.help(name)
+            Button {
+                if saved { look.favoriteThemes.remove(id) }
+                else { look.favoriteThemes.insert(id) }
+            } label: {
+                Image(systemName: saved ? "star.fill" : "star").frame(width: 20, height: 20)
+            }.help(label).accessibilityLabel(label)
+        }
+        .buttonStyle(.plain)
+        .padding(8).background(Color(hex: base), in: RoundedRectangle(cornerRadius: 8))
+        .foregroundStyle(Color(hex: PaletteEntry(name: name, base: base, accent: accent, highlight: accent, text: 0).isLight ? 0x202020 : 0xf5f5f5))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(look.style.foreground.opacity(selected ? 0.7 : 0.14)))
     }
 }
 
