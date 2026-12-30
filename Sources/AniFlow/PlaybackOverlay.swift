@@ -84,6 +84,7 @@ struct PlaybackSurface: View {
     @State private var audioIndex = -1
     @State private var subtitleIndex = -1
     @State private var keyMonitor: Any?
+    @State private var revealedMenuItems = 0
     private let tick = Timer.publish(every: 0.25, on: .main, in: .common).autoconnect()
     private let categories = ["Video", "Audio", "Subtitles", "Menu"]
     private let symbols = ["slider.horizontal.3", "waveform", "captions.bubble", "circle.grid.2x2"]
@@ -101,7 +102,7 @@ struct PlaybackSurface: View {
                         if visibility.menuOpen && geometry.size.height >= 360 { menu(maxHeight: geometry.size.height - 110, width: geometry.size.width) }
                         HStack(alignment: .bottom, spacing: 12) {
                             Button {
-                                visibility.menuOpen.toggle(); interact()
+                                visibility.menuOpen.toggle(); if visibility.menuOpen { revealMenu() } else { revealedMenuItems = 0 }; interact()
                             } label: {
                                 KairoGlyph().stroke(style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
                                     .frame(width: 27, height: 27).frame(width: 42, height: 42)
@@ -143,7 +144,7 @@ struct PlaybackSurface: View {
         .task(id: session.key) { await loadTracks(); styleSubtitles(); interact() }
         .onChange(of: subtitleSize) { _, _ in styleSubtitles() }
         .onChange(of: subtitleBackground) { _, _ in styleSubtitles() }
-        .onAppear { installKeys() }
+        .onAppear { installKeys(); if visibility.menuOpen { revealMenu() } }
         .onDisappear { if let keyMonitor { NSEvent.removeMonitor(keyMonitor); self.keyMonitor = nil } }
     }
     private var activeSkip: SkipInterval? { session.skipIntervals.first { $0.contains(position) } }
@@ -186,7 +187,10 @@ struct PlaybackSurface: View {
                         Image(systemName: symbols[index]).frame(width: 38, height: 38)
                     }
                     .background(category == name ? accent.opacity(0.35) : Color.white.opacity(0.08), in: Circle())
-                    .offset(x: layout == "Fan" ? CGFloat(index * (3 - index)) * 8 : 0)
+                    .offset(x: layout == "Fan" ? CGFloat(index * (3 - index)) * 8 : 0,
+                            y: index < revealedMenuItems ? 0 : 18)
+                    .opacity(index < revealedMenuItems ? 1 : 0)
+                    .allowsHitTesting(index < revealedMenuItems)
                     .accessibilityLabel(name).help(name)
                 }
             }
@@ -200,6 +204,7 @@ struct PlaybackSurface: View {
             .frame(width: min(280, max(180, width - 110)), height: min(max(80, maxHeight - (layout == "Row" ? 50 : 0)), 280))
             .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18))
             .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(accent.opacity(0.3), lineWidth: 0.75))
+            .transition(.move(edge: .leading).combined(with: .opacity))
         }
         .transition(.asymmetric(insertion: .move(edge: .leading).combined(with: .opacity), removal: .opacity))
     }
@@ -244,6 +249,16 @@ struct PlaybackSurface: View {
                 session.player.defaultRate = Float($0)
                 if session.isPlaying { session.player.rate = Float($0) }
             })) { ForEach([0.75, 1, 1.25, 1.5, 2], id: \.self) { Text(String(format: "%g×", $0)).tag($0) } }
+        }
+    }
+    private func revealMenu() {
+        revealedMenuItems = 0
+        guard !reduced else { revealedMenuItems = categories.count; return }
+        for count in 1...categories.count {
+            DispatchQueue.main.asyncAfter(deadline: .now() + Double(count) * 0.065) {
+                guard visibility.menuOpen else { return }
+                withAnimation(.easeOut(duration: 0.22)) { revealedMenuItems = count }
+            }
         }
     }
     private func interact() { visibility.lastInteraction = Date(); shown = true }
