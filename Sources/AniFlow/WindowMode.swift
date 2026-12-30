@@ -20,6 +20,7 @@ import Combine
     private var activityDefaultsObserver: NSObjectProtocol?
     private var statusItem: NSStatusItem?
     private var popover: NSPopover?
+    @Published private var preferredMenuSize = NSSize(width: 1280, height: 860)
     private var detachedWindow: NSWindow?
     private var localMonitor: Any?
     private var globalMonitor: Any?
@@ -46,6 +47,10 @@ import Combine
         panel.contentSize = NSSize(width: 1280, height: 860)
         panel.contentViewController = host
         popover = panel
+        if let width = UserDefaults.standard.object(forKey: "window.menuWidth") as? Double,
+           let height = UserDefaults.standard.object(forKey: "window.menuHeight") as? Double {
+            preferredMenuSize = NSSize(width: width, height: height)
+        }
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = item.button {
             button.image = KairoGlyph.statusImage(look.menuMascot)
@@ -169,11 +174,26 @@ import Combine
         if !popover.isShown {
             if let screen = button.window?.screen {
                 let visible = screen.visibleFrame
-                popover.contentSize = NSSize(width: min(1280, max(920, visible.width - 30)),
-                                             height: min(860, max(650, visible.height - 30)))
+                popover.contentSize = NSSize(width: min(max(920, preferredMenuSize.width), visible.width - 30),
+                                             height: min(max(650, preferredMenuSize.height), visible.height - 30))
             }
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         }
+    }
+    var menuSize: NSSize { popover?.contentSize ?? preferredMenuSize }
+    func resizeMenu(to size: NSSize) {
+        guard let popover, popover.isShown else { return }
+        let visible = statusItem?.button?.window?.screen?.visibleFrame ?? NSScreen.main?.visibleFrame
+        let limitWidth = max(920, (visible?.width ?? 1600) - 30)
+        let limitHeight = max(650, (visible?.height ?? 1000) - 30)
+        let next = NSSize(width: min(max(920, size.width), limitWidth),
+                          height: min(max(650, size.height), limitHeight))
+        popover.contentSize = next
+        preferredMenuSize = next
+    }
+    func saveMenuSize() {
+        UserDefaults.standard.set(preferredMenuSize.width, forKey: "window.menuWidth")
+        UserDefaults.standard.set(preferredMenuSize.height, forKey: "window.menuHeight")
     }
     func closeToMenu() {
         popover?.performClose(nil)

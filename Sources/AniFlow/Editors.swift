@@ -46,7 +46,7 @@ struct SeriesEditor: View {
         .onAppear { if let existing { draft = existing } }
     }
 }
-private enum SettingsPage: String, CaseIterable, Identifiable {
+enum SettingsPage: String, CaseIterable, Identifiable {
     case style = "Appearance", motion = "Motion", storage = "Storage", library = "Library", connections = "Advanced", activity = "Activity", window = "Window", about = "About"
     var id: String { rawValue }
     var icon: String {
@@ -99,6 +99,10 @@ struct SettingsView: View {
     var onClose: (() -> Void)? = nil
     var artworkURL: String? = nil
     var startInStorage = false
+    var startPage: SettingsPage = .style
+    var embeddedInToast = false
+    var embeddedWidth: CGFloat? = nil
+    var embeddedHeight: CGFloat? = nil
     @EnvironmentObject var mode: WindowMode
     @EnvironmentObject var store: Store
     @EnvironmentObject var look: Appearance
@@ -122,7 +126,7 @@ struct SettingsView: View {
     @State private var page: SettingsPage = .style
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 12) {
+            if !embeddedInToast { HStack(spacing: 12) {
                 KairoMark(color: accent).frame(width: 36, height: 36)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Settings").font(.system(size: 21, weight: .semibold)).tracking(-0.6)
@@ -136,9 +140,9 @@ struct SettingsView: View {
                     } catch { status = error.localizedDescription }
                 }.buttonStyle(GlowButtonStyle(prominent: true)).keyboardShortcut(.defaultAction)
             }.padding(20)
-            Rectangle().fill(look.style.foreground.opacity(0.09)).frame(height: 1)
+            Rectangle().fill(look.style.foreground.opacity(0.09)).frame(height: 1) }
             HStack(alignment: .top, spacing: 0) {
-                VStack(alignment: .leading, spacing: 5) {
+                if !embeddedInToast { VStack(alignment: .leading, spacing: 5) {
                     ForEach(SettingsPage.allCases) { item in
                         Button {
                             page = item
@@ -148,7 +152,7 @@ struct SettingsView: View {
                     }
                     Spacer()
                     Text("Changes save locally").font(.system(size: 10)).foregroundStyle(look.style.muted).padding(10)
-                }.padding(12).frame(width: 175).frame(maxHeight: .infinity, alignment: .top)
+                }.padding(12).frame(width: 175).frame(maxHeight: .infinity, alignment: .top) }
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
                         Text(page.rawValue).font(CairoDesign.TypeStyle.title).tracking(-0.9)
@@ -339,12 +343,12 @@ struct SettingsView: View {
                     .id(page)
                 }.scrollIndicators(.automatic)
             }
-        }.frame(width: 780, height: 650).foregroundStyle(look.style.foreground)
+        }.frame(width: embeddedInToast ? (embeddedWidth ?? 620) : 780, height: embeddedInToast ? (embeddedHeight ?? 540) : 650).foregroundStyle(look.style.foreground)
             .background {
-                SettingsGlass(artworkURL: artworkURL).clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                if !embeddedInToast { SettingsGlass(artworkURL: artworkURL).clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous)) }
             }
             .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .overlay { LiquidRim(radius: CairoDesign.Radius.window) }
+            .overlay { if !embeddedInToast { LiquidRim(radius: CairoDesign.Radius.window) } }
             .preferredColorScheme(look.style.scheme).tint(accent)
             .sheet(isPresented: $showTransfers) {
                 VStack(alignment: .leading) {
@@ -353,7 +357,7 @@ struct SettingsView: View {
                 }.padding(24).frame(width: 900, height: 560)
             }
             .onExitCommand { close() }
-            .onAppear { if startInStorage { page = .storage } }
+            .onAppear { page = startInStorage ? .storage : startPage }
             .task {
                 let savedPassword = await Vault.getAsync("qbit-password")
                 let savedToken = await Vault.getAsync("github-release-read")

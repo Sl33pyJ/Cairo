@@ -95,6 +95,12 @@ struct MainView: View {
     @State private var searchExpanded = false
     @State private var toastMenuOpen = false
     @State private var toastMenuRevealed = 0
+    @State private var toastRevealTask: Task<Void, Never>?
+    @State private var toastMenuSelection = "Anime"
+    @State private var toastHover = false
+    @State private var toastMenuHover: String?
+    @State private var menuResizeStart: NSSize?
+    @State private var selectedSettingsPage: SettingsPage?
     @State private var globalQuery = ""
     @State private var animeMatches: [DiscoveryAnime] = []
     @State private var searching = false
@@ -161,6 +167,9 @@ struct MainView: View {
         .animation(motionAnimation, value: playerVisible)
         .animation(motionAnimation, value: compact)
         .onChange(of: pageIndex) { _, _ in compactPlayer = nil }
+        .onChange(of: store.settings) { _, requested in
+            if requested { store.settings = false; openToastSettings() }
+        }
         .onChange(of: animePlayer?.id) { _, id in
             compactPlayer = nil
         }
@@ -169,6 +178,46 @@ struct MainView: View {
         }
         .overlay(alignment: .top) {
             if isDetailPage && !playerVisible { toolbar.padding(.horizontal, 14).padding(.top, 10) }
+        }
+        .overlay(alignment: .topLeading) {
+            ZStack(alignment: .topLeading) {
+                if toastMenuOpen {
+                    Color.black.opacity(0.45).ignoresSafeArea()
+                        .onTapGesture { closeToastMenu() }
+                    toastQuickMenu
+                        .padding(.leading, 14).padding(.top, 70)
+                        .transition(.opacity.combined(with: .offset(y: -8)))
+                }
+                toastLauncherButton
+                    .padding(.leading, 14).padding(.top, isDetailPage && !playerVisible ? 10 : 8)
+            }
+            .zIndex(30)
+        }
+        .overlay(alignment: .bottomTrailing) {
+            if menuBarContent {
+                Path { path in
+                    for inset in [7.0, 14.0, 21.0] {
+                        path.move(to: CGPoint(x: 29 - inset, y: 29))
+                        path.addLine(to: CGPoint(x: 29, y: 29 - inset))
+                    }
+                }
+                    .stroke(look.style.foreground.opacity(0.65), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+                    .frame(width: 34, height: 34)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
+                    .contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 1)
+                        .onChanged { value in
+                            let start = menuResizeStart ?? mode.menuSize
+                            if menuResizeStart == nil { menuResizeStart = start }
+                            mode.resizeMenu(to: NSSize(width: start.width + value.translation.width,
+                                                        height: start.height + value.translation.height))
+                        }
+                        .onEnded { _ in menuResizeStart = nil; mode.saveMenuSize() })
+                    .help("Drag to resize Cairo")
+                    .accessibilityLabel("Resize Cairo window")
+                    .padding(8)
+                    .zIndex(31)
+            }
         }
         .allowsHitTesting(!store.settings)
         .accessibilityHidden(store.settings)
@@ -182,7 +231,7 @@ struct MainView: View {
             }
         }
         .overlay {
-            if store.settings {
+            if store.settings && Store.isDesignDemo {
                 GeometryReader { geo in
                     ZStack {
                         Color.black.opacity(0.20 * look.opacity).ignoresSafeArea()
@@ -225,7 +274,7 @@ struct MainView: View {
         .onChange(of: mode.destination) { _, destination in
             guard let destination else { return }
             if let section = destination.section { navigate(section) }
-            if destination.settings { store.settings = true }
+            if destination.settings { openToastSettings() }
         }
         .onChange(of: store.releaseNavigation) { _, id in
             guard let id else { return }
@@ -240,13 +289,7 @@ struct MainView: View {
     private var isDetailPage: Bool { section == .detail }
     private var toolbar: some View {
         HStack(spacing: 8) {
-            Button { toggleToastMenu() } label: {
-                KairoMark(color: look.style.accent).frame(width: 26, height: 26).padding(8)
-            }
-            .buttonStyle(.plain)
-            .modifier(FloatingToolbarSurface())
-            .accessibilityLabel(toastMenuOpen ? "Close Cairo menu" : "Open Cairo menu")
-            .help("Cairo quick menu")
+            Color.clear.frame(width: 42, height: 42).accessibilityHidden(true)
             if pageIndex > 0 || pageIndex + 1 < pages.count {
                 HStack(spacing: 4) {
                     if pageIndex > 0 {
@@ -269,11 +312,11 @@ struct MainView: View {
                 }
                 Button("Downloads") { navigate(.downloads) }
                 Button("Follow anime…") { store.adding = true }
-                Button("Appearance…") { store.settings = true }
+                Button("Appearance…") { openToastSettings(.style) }
                 Button("Setup guide…") { setupOpen = true }
                 Button("Episode cleanup…") { cleanupOpen = true }
                 if cache.needsAttention {
-                    Button("Review cache storage…") { showStorage = true; store.settings = true }
+                    Button("Review cache storage…") { openToastSettings(.storage) }
                 }
                 if recentLibrary && !continuing.isEmpty {
                     Menu("Continue watching") {
@@ -286,19 +329,11 @@ struct MainView: View {
                     }
                 }
                 Divider()
-                Button("Settings…") { store.settings = true }
+                Button("Settings…") { openToastSettings() }
             } label: { Image(systemName: "ellipsis.circle") }
                 .menuStyle(.borderlessButton).fixedSize().help("More actions")
                 .padding(8).modifier(FloatingToolbarSurface())
             SupportCoffeeButton()
-        }
-        .overlay(alignment: .topLeading) {
-            if toastMenuOpen {
-                toastQuickMenu
-                    .padding(.leading, 14).padding(.top, 58)
-                    .transition(.move(edge: .top).combined(with: .opacity))
-                    .zIndex(20)
-            }
         }
         .overlay(alignment: .topTrailing) {
             if searchExpanded && !globalQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -325,6 +360,20 @@ struct MainView: View {
             } catch { }
         }
         .onExitCommand { if searchExpanded { closeSearch() } }
+    }
+    private var toastLauncherButton: some View {
+        Button { toggleToastMenu() } label: {
+            KairoMark(color: look.style.accent).frame(width: 26, height: 26).padding(8)
+                .shadow(color: toastMenuOpen || toastHover ? look.style.accent.opacity(0.8) : .clear, radius: 10)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .modifier(FloatingToolbarSurface())
+        .overlay(Circle().strokeBorder(look.style.accent.opacity(toastMenuOpen || toastHover ? 0.9 : 0), lineWidth: 1)
+            .shadow(color: look.style.accent.opacity(toastMenuOpen || toastHover ? 0.7 : 0), radius: 8))
+        .onHover { hovered in withAnimation(.easeOut(duration: 0.12)) { toastHover = hovered } }
+        .accessibilityLabel(toastMenuOpen ? "Close Cairo menu" : "Open Cairo menu")
+        .help("Cairo quick menu")
     }
     private var searchControl: some View {
         HStack(spacing: 6) {
@@ -407,63 +456,156 @@ struct MainView: View {
     }
 
     private var toastQuickMenu: some View {
-        HStack(alignment: .top, spacing: 10) {
-            VStack(spacing: 5) {
+        HStack(alignment: .top, spacing: 12) {
+            VStack(spacing: 8) {
                 ForEach(Array(quickDestinations.enumerated()), id: \.offset) { index, destination in
                     Button {
-                        withAnimation(motionAnimation) { toastMenuOpen = false }
-                        destination.action()
+                        withAnimation(.easeOut(duration: 0.16)) {
+                            toastMenuSelection = destination.title
+                            selectedSettingsPage = nil
+                        }
                     } label: {
-                        Label(destination.title, systemImage: destination.icon)
-                            .font(.system(size: 12, weight: .semibold))
-                            .frame(width: 165, alignment: .leading)
-                            .padding(.horizontal, 12).padding(.vertical, 10)
-                            .contentShape(Rectangle())
+                        Group {
+                            if destination.title == "Anime" { AnimeMenuGlyph().frame(width: 23, height: 23) }
+                            else { Image(systemName: destination.icon).font(.system(size: 18, weight: .medium)) }
+                        }
+                            .frame(width: 42, height: 42)
+                            .foregroundStyle(toastMenuSelection == destination.title ? look.style.accent : look.style.foreground)
                     }
                     .buttonStyle(.plain)
-                    .background(look.style.foreground.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+                    .background(.regularMaterial, in: Circle())
+                    .overlay(Circle().strokeBorder(toastMenuSelection == destination.title ? look.style.accent : look.style.foreground.opacity(0.2), lineWidth: 1))
+                    .shadow(color: toastMenuSelection == destination.title ? look.style.accent.opacity(0.4) : .clear, radius: 8)
                     .offset(y: index < toastMenuRevealed ? 0 : -14)
                     .opacity(index < toastMenuRevealed ? 1 : 0)
                     .allowsHitTesting(index < toastMenuRevealed)
+                    .onHover { hovered in
+                        withAnimation(.easeOut(duration: 0.12)) {
+                            toastMenuHover = hovered ? destination.title : nil
+                        }
+                    }
+                    .help(destination.title)
+                    .accessibilityLabel(destination.title)
                 }
             }
-            .padding(9)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 17))
-            .overlay(RoundedRectangle(cornerRadius: 17).strokeBorder(look.style.accent.opacity(0.35), lineWidth: 0.8))
-            .shadow(color: .black.opacity(0.22), radius: 15, y: 7)
+            HStack(alignment: .top, spacing: 10) {
+                Text(toastMenuHover ?? toastMenuSelection)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(look.style.accent)
+                    .frame(width: 142, height: 42, alignment: .leading)
+                    .padding(.horizontal, 12)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 13))
+                    .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(look.style.accent.opacity(0.35), lineWidth: 0.8))
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(toastSubmenuItems, id: \.title) { item in
+                    Button {
+                        if toastMenuSelection != "Settings" {
+                            withAnimation(.easeOut(duration: 0.16)) { toastMenuOpen = false }
+                        }
+                        item.action()
+                    } label: {
+                        Label(item.title, systemImage: item.icon)
+                            .font(.system(size: 13, weight: .medium))
+                            .frame(width: 154, alignment: .leading)
+                            .padding(.horizontal, 10).padding(.vertical, 9)
+                    }
+                    .buttonStyle(.plain)
+                    .contentShape(Rectangle())
+                    .background(
+                        toastMenuSelection == "Settings" && selectedSettingsPage?.rawValue == item.title
+                            ? look.style.accent.opacity(0.16) : .clear,
+                        in: RoundedRectangle(cornerRadius: 8)
+                    )
+                    .help(item.title)
+                }
+            }
+            .padding(7)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 13))
+            .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(look.style.accent.opacity(0.35), lineWidth: 0.8))
+            }
+            .padding(.top, CGFloat(quickDestinations.firstIndex(where: { $0.title == toastMenuSelection }) ?? 0) * 50)
+            if toastMenuSelection == "Settings", let selectedSettingsPage {
+                VStack(alignment: .leading, spacing: 8) {
+                    Button {
+                        withAnimation(.easeOut(duration: 0.16)) { self.selectedSettingsPage = nil }
+                    } label: {
+                        Label("Settings", systemImage: "chevron.left")
+                            .font(.system(size: 13, weight: .semibold))
+                    }
+                    .buttonStyle(.plain)
+                    SettingsView(startPage: selectedSettingsPage, embeddedInToast: true,
+                                 embeddedWidth: max(380, min(620, mode.menuSize.width - 480)),
+                                 embeddedHeight: min(540, mode.menuSize.height - 100))
+                        .frame(width: max(380, min(620, mode.menuSize.width - 480)),
+                               height: min(540, mode.menuSize.height - 100))
+                }
+                .padding(12)
+                .background(look.style.base.opacity(0.96), in: RoundedRectangle(cornerRadius: 18))
+                .transition(.opacity.combined(with: .offset(x: -10)))
+                .id(selectedSettingsPage)
+            }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Cairo quick menu")
     }
+    private var toastSubmenuItems: [(title: String, icon: String, action: () -> Void)] {
+        switch toastMenuSelection {
+        case "Anime": return [
+            ("Discover", "sparkle.magnifyingglass", { navigate(.discover) }),
+            ("My anime", "square.grid.2x2", { navigate(.library) }),
+            ("Schedule", "calendar", { navigate(.schedule) })]
+        case "Library": return [("Open library", "square.grid.2x2", { navigate(.library) })]
+        case "Schedule": return [("Open schedule", "calendar", { navigate(.schedule) })]
+        case "Downloads": return [("View downloads", "arrow.down.circle", { navigate(.downloads) })]
+        case "Settings": return SettingsPage.allCases.map { page in
+            (page.rawValue, page.icon, {
+                withAnimation(.easeOut(duration: 0.16)) { selectedSettingsPage = page }
+            })
+        }
+        default: return [("Open", "arrow.right", { navigate(.discover) })]
+        }
+    }
     private var quickDestinations: [(title: String, icon: String, action: () -> Void)] {
         var result: [(String, String, () -> Void)] = [
-            ("Anime", "sparkle.magnifyingglass", { navigate(.discover) }),
+            ("Anime", "play.rectangle.on.rectangle", { navigate(.discover) }),
             ("Library", "square.grid.2x2", { navigate(.library) }),
             ("Schedule", "calendar", { navigate(.schedule) }),
             ("Downloads", "arrow.down.circle", { navigate(.downloads) }),
-            ("Settings", "gearshape", { store.settings = true })
+            ("Settings", "gearshape", { selectedSettingsPage = nil })
         ]
         if let id = store.playerItem?.seriesID {
             result.insert(("Now playing", "play.rectangle", { openSeries(id) }), at: 1)
         }
         return result
     }
+    private func openToastSettings(_ page: SettingsPage? = nil) {
+        selectedSettingsPage = page
+        toastMenuSelection = "Settings"
+        toastMenuRevealed = quickDestinations.count
+        withAnimation(motionAnimation) { toastMenuOpen = true }
+    }
     private func toggleToastMenu() {
         if toastMenuOpen {
-            withAnimation(motionAnimation) { toastMenuOpen = false }
-            toastMenuRevealed = 0
+            closeToastMenu()
             return
         }
-        toastMenuRevealed = 0
-        withAnimation(motionAnimation) { toastMenuOpen = true }
-        let count = quickDestinations.count
-        guard !reduceMotion else { toastMenuRevealed = count; return }
-        for step in 1...count {
-            DispatchQueue.main.asyncAfter(deadline: .now() + Double(step) * 0.055) {
-                guard toastMenuOpen else { return }
-                withAnimation(.easeOut(duration: 0.2)) { toastMenuRevealed = step }
+        toastRevealTask?.cancel()
+        toastMenuRevealed = reduceMotion ? quickDestinations.count : 0
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) { toastMenuOpen = true }
+        if !reduceMotion {
+            toastRevealTask = Task { @MainActor in
+                for step in 1...quickDestinations.count {
+                    if Task.isCancelled || !toastMenuOpen { return }
+                    withAnimation(.easeOut(duration: 0.12)) { toastMenuRevealed = step }
+                    try? await Task.sleep(for: .milliseconds(45))
+                }
             }
         }
+    }
+    private func closeToastMenu() {
+        toastRevealTask?.cancel()
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.14)) { toastMenuOpen = false }
+        toastMenuHover = nil
     }
     private var dockPage: some View {
         GeometryReader { geometry in
