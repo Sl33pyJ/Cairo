@@ -358,6 +358,7 @@ struct SettingsView: View {
             }
             .onExitCommand { close() }
             .onAppear { page = startInStorage ? .storage : startPage }
+            .onChange(of: startPage) { _, next in page = next }
             .task {
                 let savedPassword = await Vault.getAsync("qbit-password")
                 let savedToken = await Vault.getAsync("github-release-read")

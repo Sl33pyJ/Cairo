@@ -460,10 +460,9 @@ struct MainView: View {
             VStack(spacing: 8) {
                 ForEach(Array(quickDestinations.enumerated()), id: \.offset) { index, destination in
                     Button {
-                        withAnimation(.easeOut(duration: 0.16)) {
-                            toastMenuSelection = destination.title
-                            selectedSettingsPage = nil
-                        }
+                        toastMenuSelection = destination.title
+                        toastMenuHover = destination.title
+                        selectedSettingsPage = nil
                     } label: {
                         Group {
                             if destination.title == "Anime" { AnimeMenuGlyph().frame(width: 23, height: 23) }
@@ -480,9 +479,7 @@ struct MainView: View {
                     .opacity(index < toastMenuRevealed ? 1 : 0)
                     .allowsHitTesting(index < toastMenuRevealed)
                     .onHover { hovered in
-                        withAnimation(.easeOut(duration: 0.12)) {
-                            toastMenuHover = hovered ? destination.title : nil
-                        }
+                        toastMenuHover = hovered ? destination.title : nil
                     }
                     .help(destination.title)
                     .accessibilityLabel(destination.title)
@@ -542,7 +539,6 @@ struct MainView: View {
                 .padding(12)
                 .background(look.style.base.opacity(0.96), in: RoundedRectangle(cornerRadius: 18))
                 .transition(.opacity.combined(with: .offset(x: -10)))
-                .id(selectedSettingsPage)
             }
         }
         .accessibilityElement(children: .contain)
@@ -559,7 +555,7 @@ struct MainView: View {
         case "Downloads": return [("View downloads", "arrow.down.circle", { navigate(.downloads) })]
         case "Settings": return SettingsPage.allCases.map { page in
             (page.rawValue, page.icon, {
-                withAnimation(.easeOut(duration: 0.16)) { selectedSettingsPage = page }
+                selectedSettingsPage = page
             })
         }
         default: return [("Open", "arrow.right", { navigate(.discover) })]
@@ -579,8 +575,10 @@ struct MainView: View {
         return result
     }
     private func openToastSettings(_ page: SettingsPage? = nil) {
+        toastRevealTask?.cancel()
         selectedSettingsPage = page
         toastMenuSelection = "Settings"
+        toastMenuHover = nil
         toastMenuRevealed = quickDestinations.count
         withAnimation(motionAnimation) { toastMenuOpen = true }
     }
@@ -597,7 +595,7 @@ struct MainView: View {
                 for step in 1...quickDestinations.count {
                     if Task.isCancelled || !toastMenuOpen { return }
                     withAnimation(.easeOut(duration: 0.12)) { toastMenuRevealed = step }
-                    try? await Task.sleep(for: .milliseconds(45))
+                    try? await Task.sleep(for: .milliseconds(25))
                 }
             }
         }
