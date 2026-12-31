@@ -157,7 +157,7 @@ extension API {
             }
             let data: Payload?
         }
-        let fields = "id idMal title { romaji english } coverImage { extraLarge large } bannerImage genres status episodes averageScore description(asHtml: false) format season seasonYear duration nextAiringEpisode { episode airingAt }"
+        let fields = "id idMal title { romaji english native } coverImage { extraLarge large } bannerImage genres status episodes averageScore description(asHtml: false) format season seasonYear duration nextAiringEpisode { episode airingAt }"
         var results: [ScheduledAnime] = []
         for page in 1...4 {
             let query = "{ Page(page: \(page), perPage: 50) { pageInfo { hasNextPage } airingSchedules(airingAt_greater: \(start - 1), airingAt_lesser: \(end), sort: TIME) { episode airingAt media { \(fields) } } } }"

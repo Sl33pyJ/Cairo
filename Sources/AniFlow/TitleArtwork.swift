@@ -59,21 +59,30 @@ struct TitleArtwork: View {
     var textSize: CGFloat = 32
     @AppStorage("appearance.titleLogos") private var enabled = true
     @State private var logo: NSImage?
+    private var usesNativeScript: Bool {
+        title.unicodeScalars.contains { (0x2E80...0x9FFF).contains($0.value) || (0xAC00...0xD7AF).contains($0.value) }
+    }
 
     var body: some View {
         Group {
-            if enabled, let logo {
+            if enabled, let logo, !usesNativeScript {
                 Image(nsImage: logo).resizable().scaledToFit()
                     .frame(maxWidth: 350, maxHeight: height, alignment: .leading)
                     .shadow(color: .black.opacity(0.65), radius: 5, y: 2)
             } else {
                 Text(title).font(.system(size: textSize, weight: .semibold))
-                    .tracking(-0.7).lineLimit(2)
+                    .tracking(-0.7).lineLimit(2).textSelection(.enabled)
             }
         }
         .foregroundStyle(.white)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
+        .contextMenu {
+            Button("Copy title") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(title, forType: .string)
+            }
+        }
         .task(id: enabled ? id : nil) {
             logo = nil
             guard enabled, !Store.isDesignDemo, let url = await LogoLookup.shared.url(for: id),

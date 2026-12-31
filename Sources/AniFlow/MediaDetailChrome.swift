@@ -110,7 +110,7 @@ struct CollapsingMediaHeader<Artwork: View>: ViewModifier {
                         .accessibilityAddTraits(.isHeader)
                     if let subtitle, !subtitle.isEmpty {
                         Text(subtitle).font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.85)).lineLimit(1)
+                            .foregroundStyle(.white.opacity(0.85)).lineLimit(1).textSelection(.enabled)
                     }
                 }
                 .foregroundStyle(.white)

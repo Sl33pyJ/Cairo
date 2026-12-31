@@ -89,6 +89,11 @@ struct DetailView: View {
     }
     private var info: EpisodeInfo? { store.episodeInfo[store.infoKey(series, number)] }
     private var details: AnimeDetails? { store.animeDetails[series.malID] }
+    private var nativeTitle: String? {
+        let value = catalog?.title.native ?? details?.title_japanese
+        guard let value = value?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else { return nil }
+        return value
+    }
     private func title(_ n: Int) -> String {
         store.episodeInfo[store.infoKey(series, n)]?.title ?? store.episodeTitles[store.infoKey(series, n)] ?? "Episode \(n)"
     }
@@ -126,12 +131,14 @@ struct DetailView: View {
                         .opacity(contentBrightness).id("comments")
                     if catalog == nil { releasePanel }
                 }.padding(.horizontal, 22).padding(.bottom, 84)
+                    .textSelection(.enabled)
                     .background { ScrollPositionReader(memory: scrollMemory) }
             }
             .mediaDetailHeader(
-                title: series.title,
+                title: nativeTitle ?? series.title,
                 artworkID: .anime(mal: Int(series.malID), aniList: catalog?.id),
-                subtitle: [catalog?.formatLabel ?? details?.type,
+                subtitle: [nativeTitle == nil ? nil : series.title,
+                           catalog?.formatLabel ?? details?.type,
                            catalog?.seasonYear.map(String.init) ?? details?.year.map(String.init)]
                     .compactMap { $0 }.joined(separator: " · "),
                 playing: inlineItem != nil
@@ -408,9 +415,6 @@ struct DetailView: View {
     private var seriesPanel: some View {
         HStack(alignment: .top, spacing: 18) {
             VStack(alignment: .leading, spacing: 10) {
-                if let alternate = details?.title_japanese, alternate != series.title {
-                    Text(alternate).italic().font(.callout).foregroundStyle(.secondary)
-                }
                 HStack {
                     if let catalog {
                         if let id = store.followedID(catalog), let openRelated {

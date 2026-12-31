@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 
 struct DiscoveryAnime: Decodable, Identifiable {
-    struct Titles: Decodable { let romaji: String?; let english: String? }
+    struct Titles: Decodable { let romaji: String?; let english: String?; let native: String? }
     struct Cover: Decodable { let large: String?; let extraLarge: String?; var best: String? { extraLarge ?? large } }
     struct Airing: Decodable { let episode: Int; let airingAt: Int }
     let id: Int
@@ -42,7 +42,7 @@ extension API {
         try await discoveryPage(search: search, genre: genre, sort: sort, airing: airing, ids: ids, genres: genres, format: format).media
     }
     func discoveryPage(search: String = "", genre: String = "", sort: String = "TRENDING_DESC", airing: Bool = false, ids: [Int]? = nil, genres: [String] = [], format: String = "", page: Int = 1) async throws -> DiscoveryPage {
-        let fields = "id idMal title { romaji english } coverImage { extraLarge large } bannerImage genres status episodes averageScore description(asHtml: false) format season seasonYear duration nextAiringEpisode { episode airingAt }"
+        let fields = "id idMal title { romaji english native } coverImage { extraLarge large } bannerImage genres status episodes averageScore description(asHtml: false) format season seasonYear duration nextAiringEpisode { episode airingAt }"
         var args = ["type: ANIME", "isAdult: false", "sort: \(sort)"]
         var variables: [String: Any] = [:]
         var declarations: [String] = []
@@ -251,6 +251,12 @@ struct PosterCard: View {
             }.buttonStyle(.plain)
             if !subtitle.isEmpty { Text(subtitle).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary).lineLimit(1) }
         }.frame(width: width, alignment: .leading)
+            .contextMenu {
+                Button("Copy title") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(title, forType: .string)
+                }
+            }
     }
 }
 
@@ -273,6 +279,9 @@ struct DiscoveryHome: View {
     var openCatalog: ((DiscoveryAnime) -> Void)? = nil
     @State private var preview: DiscoveryAnime?
     @State private var searchingNow = false
+    @State private var showingGenres = false
+    @State private var showingFilters = false
+    @FocusState private var browseFocused: Bool
     private var search: String { browseState.search }
     private var genres: Set<String> { browseState.genres }
     private var format: String { browseState.format }
@@ -311,10 +320,15 @@ struct DiscoveryHome: View {
         if let openCatalog { openCatalog(item) } else { preview = item }
     }
     private var scrollContent: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 30) {
+        VStack(spacing: 0) {
+            VStack(spacing: 8) {
                 discoveryHeading
                 controls
+            }
+            .padding(.horizontal, 22).padding(.top, 8).padding(.bottom, 10)
+            .background(.regularMaterial)
+            ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
                 if let issue = discovery.issue {
                     Label(issue, systemImage: "wifi.exclamationmark").font(.caption).foregroundStyle(.secondary)
                 }
@@ -323,23 +337,22 @@ struct DiscoveryHome: View {
                     ProgressView("Loading discovery…").frame(maxWidth: .infinity).padding(30)
                 }
                 Text("Catalog and artwork · AniList").font(.caption).foregroundStyle(.secondary)
-            }.padding(.horizontal, 32).padding(.top, 24).padding(.bottom, 84)
+            }.padding(.horizontal, 22).padding(.top, 12).padding(.bottom, 84)
                 .frame(maxWidth: 1500).frame(maxWidth: .infinity)
                 .background { ScrollPositionReader(memory: scrollMemory) }
+            }
         }
     }
     private var discoveryHeading: some View {
-                HStack(alignment: .bottom) {
-                    VStack(alignment: .leading, spacing: 7) {
-                        Text("DISCOVER").font(CairoDesign.TypeStyle.section).tracking(1.3).foregroundStyle(look.style.accent)
-                        Text("Explore anime").font(.system(size: 34, weight: .semibold)).tracking(-1.3)
-                        Text("Find a series, build your watchlist, and keep up with new episodes.")
-                            .font(.system(size: 13)).foregroundStyle(.secondary)
+                HStack(alignment: .center) {
+                    HStack(spacing: 9) {
+                        Text("DISCOVER").font(.system(size: 10, weight: .bold)).tracking(1.2).foregroundStyle(look.style.accent)
+                        Text("Explore anime").font(.system(size: 20, weight: .semibold)).tracking(-0.5)
                     }
                     Spacer()
                     Button { Task { await discovery.load(api: store.api, followed: store.library.series, force: true) } } label: {
                         Image(systemName: "arrow.clockwise")
-                    }.buttonStyle(GlowButtonStyle()).help("Refresh discovery")
+                    }.buttonStyle(GlowButtonStyle(compact: true)).help("Refresh discovery")
                 }
     }
     @ViewBuilder private var searchResults: some View {
@@ -349,6 +362,7 @@ struct DiscoveryHome: View {
                         if searchingNow { ProgressView().controlSize(.small) }
                         Menu { ForEach(sorts, id: \.1) { entry in Button(entry.0) { browseState.sort = entry.1 } } }
                         label: { Label(sorts.first { $0.1 == sort }?.0 ?? "Sort", systemImage: "arrow.up.arrow.down") }
+                            .menuStyle(.borderlessButton).fixedSize()
                     }
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 190), spacing: 20)], alignment: .leading, spacing: 22) {
                         ForEach(discovery.results) { item in card(item, width: 150) }
@@ -404,30 +418,57 @@ struct DiscoveryHome: View {
                     shelf("Recently updated", subtitle: "CATALOG UPDATES", items: discovery.recent)
     }
     private var controls: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 8) {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-            TextField("", text: $browseState.search, prompt: Text("Search titles, or browse by genre").foregroundStyle(look.style.isLight ? look.style.foreground.opacity(0.7) : .white.opacity(0.75)))
-                .textFieldStyle(.plain).foregroundStyle(look.style.isLight ? look.style.foreground : .white)
+            TextField("", text: $browseState.search,
+                      prompt: Text("Search anime").foregroundStyle(look.style.foreground.opacity(0.65)))
+                .textFieldStyle(.plain)
+                .foregroundStyle(look.style.foreground)
+                .focused($browseFocused)
+                .frame(maxWidth: .infinity, minHeight: 28)
             if !search.isEmpty { Button { browseState.search = "" } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain) }
-            Divider().frame(height: 22)
-            Menu {
-                ForEach(genreOptions, id: \.self) { genre in
-                    Button { if genres.contains(genre) { browseState.genres.remove(genre) } else { browseState.genres.insert(genre) } } label: {
-                        if genres.contains(genre) { Label(genre, systemImage: "checkmark") } else { Text(genre) }
+            Rectangle().fill(look.style.foreground.opacity(0.15)).frame(width: 1, height: 24)
+            Button { showingGenres.toggle(); showingFilters = false } label: {
+                Label(genres.isEmpty ? "Genres" : "Genres · \(genres.count)", systemImage: "line.3.horizontal.decrease")
+                    .frame(minWidth: 100)
+            }
+            .buttonStyle(.plain).contentShape(Rectangle())
+            .popover(isPresented: $showingGenres, arrowEdge: .bottom) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Genres").font(.headline).padding(.bottom, 4)
+                        ForEach(genreOptions, id: \.self) { genre in
+                            Button {
+                                if genres.contains(genre) { browseState.genres.remove(genre) }
+                                else { browseState.genres.insert(genre) }
+                            } label: {
+                                HStack { Text(genre); Spacer(); if genres.contains(genre) { Image(systemName: "checkmark") } }
+                                    .frame(maxWidth: .infinity, alignment: .leading).padding(6)
+                            }.buttonStyle(.plain).contentShape(Rectangle())
+                        }
+                        if !genres.isEmpty { Button("Clear genres") { browseState.genres = [] }.padding(6) }
+                    }.padding(12)
+                }.frame(width: 210, height: 350)
+            }
+            Button { showingFilters.toggle(); showingGenres = false } label: {
+                Label(format.isEmpty ? "Filters" : format, systemImage: "slider.horizontal.3")
+                    .frame(minWidth: 100)
+            }
+            .buttonStyle(.plain).contentShape(Rectangle())
+            .popover(isPresented: $showingFilters, arrowEdge: .bottom) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Filters").font(.headline)
+                    Picker("Format", selection: $browseState.format) {
+                        Text("All formats").tag("")
+                        ForEach([("TV series", "TV"), ("Movie", "MOVIE"), ("OVA", "OVA"), ("ONA", "ONA"), ("Special", "SPECIAL")], id: \.1) { entry in
+                            Text(entry.0).tag(entry.1)
+                        }
                     }
-                }
-                if !genres.isEmpty { Divider(); Button("Clear genres") { browseState.genres = [] } }
-            } label: { Label(genres.isEmpty ? "Genres" : "Genres · \(genres.count)", systemImage: "line.3.horizontal.decrease") }
-            Menu {
-                Button("All formats") { browseState.format = "" }
-                ForEach([("TV series", "TV"), ("Movie", "MOVIE"), ("OVA", "OVA"), ("ONA", "ONA"), ("Special", "SPECIAL")], id: \.1) { entry in
-                    Button(entry.0) { browseState.format = entry.1 }
-                }
-                Divider()
-                Toggle("Currently airing only", isOn: $browseState.airingOnly)
-            } label: { Label(format.isEmpty ? "Filters" : format, systemImage: "slider.horizontal.3") }
-        }.menuStyle(.borderlessButton).font(.system(size: 12, weight: .medium))
-            .padding(15).librarySurface(radius: 14)
+                    Toggle("Currently airing only", isOn: $browseState.airingOnly)
+                }.padding(14).frame(width: 240)
+            }
+        }.font(.system(size: 12, weight: .medium))
+            .padding(.horizontal, 12).padding(.vertical, 7).librarySurface(radius: 12)
     }
     private func hero(_ item: DiscoveryAnime) -> some View {
         GeometryReader { geo in

@@ -38,7 +38,7 @@ struct AnimePageExtras: Decodable {
 
 extension API {
     func pageExtras(malID: Int) async throws -> AnimePageExtras {
-        let fields = "id idMal title { romaji english } coverImage { extraLarge large } bannerImage genres status episodes averageScore description(asHtml:false) format season seasonYear duration nextAiringEpisode { episode airingAt }"
+        let fields = "id idMal title { romaji english native } coverImage { extraLarge large } bannerImage genres status episodes averageScore description(asHtml:false) format season seasonYear duration nextAiringEpisode { episode airingAt }"
         let query = """
         query ($id:Int!) { Media(idMal:$id,type:ANIME) {
           id trailer { id site }
