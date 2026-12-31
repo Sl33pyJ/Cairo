@@ -80,6 +80,7 @@ struct AnimePosterLibrary: View {
                                             }
                                         }
                                 }.buttonStyle(ArtworkButtonStyle())
+                                    .accessibilityLabel("Open \(series.title)")
                                 Button { openSeries(series.id) } label: {
                                     Text(series.title).font(.system(size: 13, weight: .semibold)).lineLimit(2)
                                         .multilineTextAlignment(.leading).frame(width: posterWidth, height: 34, alignment: .topLeading)

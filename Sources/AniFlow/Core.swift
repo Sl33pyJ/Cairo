@@ -213,7 +213,7 @@ enum ConnectionDiagnostics {
         guard let transport = error as? URLError else { return "\(service): \(error.localizedDescription)" }
         switch transport.code {
         case .cannotConnectToHost, .cannotFindHost:
-            if qbit { return "qBittorrent Web UI is unreachable at \(endpoint). Open qBittorrent, enable Settings → Web UI, and check its port. Then use Test connection in AniFlow settings." }
+            if qbit { return "qBittorrent Web UI is unreachable at \(endpoint). Open qBittorrent, enable Settings → Web UI, and check its port. Then use Test connection in Cairo settings." }
             return "\(service) is unreachable. Check your network connection and try again."
         case .timedOut: return "\(service) timed out. Try again when the service is available."
         case .notConnectedToInternet, .networkConnectionLost: return "The connection to \(service) was lost. Check your network and try again."
@@ -256,6 +256,19 @@ extension Library {
 }
 
 extension Library {
+    @discardableResult mutating func replaceMissingDownload(_ release: Release, seriesID: UUID, episode: Int) -> Bool {
+        guard let i = series.firstIndex(where: { $0.id == seriesID }),
+              let e = series[i].downloads.firstIndex(where: { $0.number == episode }),
+              series[i].downloads[e].localPath == nil,
+              !series[i].downloads[e].hash.hasPrefix("local:") else { return false }
+        series[i].downloads[e].hash = release.hash
+        series[i].downloads[e].title = release.title
+        series[i].downloads[e].manualHandoff = false
+        series[i].downloads[e].playback = nil
+        series[i].nextEpisode = max(series[i].nextEpisode, episode + 1)
+        if (series[i].availableEpisode ?? 0) <= episode { series[i].availableEpisode = nil }
+        return true
+    }
     @discardableResult mutating func confirmAcceptedDownload(_ release: Release, seriesID: UUID, episode: Int) -> Bool {
         guard let i = series.firstIndex(where: { $0.id == seriesID }) else { return false }
         if let e = series[i].downloads.firstIndex(where: { $0.number == episode }) {

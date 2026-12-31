@@ -73,6 +73,7 @@ struct RelatedAnimePage: View {
     var embedded = false
     var scrollMemory: ScrollMemory? = nil
     var openCatalog: ((DiscoveryAnime) -> Void)? = nil
+    var openGenre: ((String) -> Void)? = nil
     @State private var previewID = UUID()
     private var series: Series {
         if let id = store.followedID(item), let existing = store.library.series.first(where: { $0.id == id }) { return existing }
@@ -87,7 +88,7 @@ struct RelatedAnimePage: View {
     var body: some View {
         Group {
             if embedded {
-                DetailView(series: series, catalog: item, openRelated: openSeries, openCatalog: openCatalog, scrollMemory: scrollMemory)
+                DetailView(series: series, catalog: item, openRelated: openSeries, openCatalog: openCatalog, openGenre: openGenre, scrollMemory: scrollMemory)
             } else {
                 VStack(spacing: 0) {
                     HStack {
@@ -101,7 +102,7 @@ struct RelatedAnimePage: View {
                         }
                         Button("Done") { dismiss() }.buttonStyle(GlowButtonStyle())
                     }.padding(16)
-                    DetailView(series: series, catalog: item, openRelated: openSeries, openCatalog: openCatalog, scrollMemory: scrollMemory)
+                    DetailView(series: series, catalog: item, openRelated: openSeries, openCatalog: openCatalog, openGenre: openGenre, scrollMemory: scrollMemory)
                 }
                 .frame(minWidth: 760, idealWidth: 1000, minHeight: 550, idealHeight: 760)
                 .background { LibraryBackdrop() }

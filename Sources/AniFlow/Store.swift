@@ -177,11 +177,22 @@ import AppKit
     }
     private func queue(_ release: Release, series: Series) async throws {
         guard let current = library.series.first(where: { $0.id == series.id }), current.nextEpisode == series.nextEpisode else { throw AppError.message("This episode is already queued. Refresh its status.") }
+        var replacingMissingTransfer = false
         if let existing = current.downloads.first(where: { $0.number == series.nextEpisode }), existing.manualHandoff != true {
-            throw AppError.message("This episode is already in your download list.")
+            if videoURL(existing) != nil { throw AppError.message("This episode is already available locally.") }
+            let active = try await api.torrents(library.preferences)
+            torrents = active
+            if active.contains(where: { $0.hash.caseInsensitiveCompare(existing.hash) == .orderedSame }) {
+                throw AppError.message("This episode is already in qBittorrent. Check its transfer status in Downloads.")
+            }
+            replacingMissingTransfer = true
         }
         try await api.add(release, series: current, prefs: library.preferences)
-        _ = library.confirmAcceptedDownload(release, seriesID: series.id, episode: series.nextEpisode)
+        if replacingMissingTransfer {
+            _ = library.replaceMissingDownload(release, seriesID: series.id, episode: series.nextEpisode)
+        } else {
+            _ = library.confirmAcceptedDownload(release, seriesID: series.id, episode: series.nextEpisode)
+        }
         save()
         await refreshTorrents(silent: true)
     }

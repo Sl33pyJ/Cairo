@@ -259,6 +259,19 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(library.series[0].downloads.count, 1)
     }
 
+    func testMissingTransferCanBeRequeuedWithoutDuplicatingEpisodeOrTouchingLocalFile() {
+        var series = Series(title: "Example", query: "Example", nextEpisode: 12, watched: 11)
+        series.downloads = [Episode(number: 12, title: "Missing transfer", hash: "old")]
+        var library = Library(series: [series])
+        let release = Release(title: "Replacement", link: "magnet:?xt=urn:btih:new", hash: "new", seeders: 1)
+        XCTAssertTrue(library.replaceMissingDownload(release, seriesID: series.id, episode: 12))
+        XCTAssertEqual(library.series[0].downloads.map(\.hash), ["new"])
+        XCTAssertEqual(library.series[0].nextEpisode, 13)
+        XCTAssertEqual(library.series[0].watched, 11)
+        library.series[0].downloads[0].localPath = "/some/video.mkv"
+        XCTAssertFalse(library.replaceMissingDownload(release, seriesID: series.id, episode: 12))
+    }
+
     func testOrganizerRefusesToOverwriteAnExistingEpisode() throws {
         let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: temp) }

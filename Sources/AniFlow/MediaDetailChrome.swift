@@ -132,17 +132,19 @@ extension View {
 struct SupportCoffeeButton: View {
     @EnvironmentObject private var look: Appearance
     @State private var showing = false
+    var compact = false
     var body: some View {
         Button { showing.toggle() } label: {
             Image(systemName: "cup.and.saucer").font(.system(size: 15, weight: .medium))
-                .foregroundStyle(look.style.accent)
-                .padding(9)
-                .background(.regularMaterial, in: Capsule())
-                .overlay { Capsule().strokeBorder(look.style.accent.opacity(0.28), lineWidth: 0.8) }
+                .foregroundStyle(look.style.foreground)
+                .frame(width: compact ? 42 : 34, height: compact ? 42 : 34)
+                .background { if !compact { Capsule().fill(.regularMaterial) } }
+                .shadow(color: showing ? look.style.accent.opacity(0.6) : .clear, radius: 8)
         }
         .buttonStyle(.plain)
-        .help("Support Sleepy Builds")
-        .accessibilityLabel("Support Sleepy Builds")
+        .contentShape(Circle())
+        .help("Buy me a coffee")
+        .accessibilityLabel("Buy me a coffee")
         .popover(isPresented: $showing, arrowEdge: .top) {
             SupportPopover()
                 .environmentObject(look)

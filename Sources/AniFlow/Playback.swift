@@ -84,7 +84,7 @@ extension Store {
         args.append(url.path); process.arguments = args
         do {
             try process.run()
-            message = "Opened IINA · playback positions save while AniFlow is running."
+            message = "Opened IINA · playback positions save while Cairo is running."
         } catch { self.error = "Could not launch IINA. \(error.localizedDescription)" }
     }
     func pollPlayback() async {

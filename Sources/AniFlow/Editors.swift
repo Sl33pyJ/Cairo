@@ -229,7 +229,7 @@ struct SettingsView: View {
                             Button("Connect MyAnimeList") { store.authorizeMAL() }
                             Text(Vault.cached("mal-access").isEmpty ? "Not connected" : "Connected").font(.caption).foregroundStyle(.secondary)
                         }
-                        Text("If the browser doesn’t return to AniFlow, paste the complete redirect URL below.").font(.caption).foregroundStyle(.secondary)
+                        Text("If the browser doesn’t return to Cairo, paste the complete redirect URL below.").font(.caption).foregroundStyle(.secondary)
                         TextField("aniflow://oauth?code=…&state=…", text: $callback)
                         Button("Finish connection") { if let url = URL(string: callback) { Task { await store.callback(url) } } }.disabled(callback.isEmpty)
                     }
@@ -333,7 +333,7 @@ struct SettingsView: View {
                         Toggle("Notify me when an episode is available", isOn: Binding(get: { store.library.preferences.releaseNotifications == true }, set: { enabled in Task { await store.setReleaseNotifications(enabled) } }))
                         Button("Check for releases now") { Task { await store.checkReleases(force: true) } }.disabled(store.checkingReleases)
                         Text(store.checkingReleases ? "Checking releases…" : store.releaseCheckMessage).font(.caption).foregroundStyle(.secondary)
-                        Text("Checks run while AniFlow is open and your Mac is awake. Notifications offer View releases or Not now. Downloads require your click unless auto-download is enabled for that show.").font(.caption).foregroundStyle(.secondary)
+                        Text("Checks run while Cairo is open and your Mac is awake. Notifications offer View releases or Not now. Downloads require your click unless auto-download is enabled for that show.").font(.caption).foregroundStyle(.secondary)
                     }
                         }
                         if !status.isEmpty {

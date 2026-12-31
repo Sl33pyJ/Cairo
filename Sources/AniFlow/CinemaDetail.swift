@@ -1,4 +1,5 @@
 import SwiftUI
+import WebKit
 import AppKit
 
 private struct EpisodePreview: View {
@@ -45,6 +46,7 @@ struct DetailView: View {
     var catalog: DiscoveryAnime? = nil
     var openRelated: ((UUID) -> Void)? = nil
     var openCatalog: ((DiscoveryAnime) -> Void)? = nil
+    var openGenre: ((String) -> Void)? = nil
     var active = true
     var scrollMemory: ScrollMemory? = nil
     @State private var extras: AnimePageExtras?
@@ -54,16 +56,27 @@ struct DetailView: View {
     @State private var selection: Int?
     @State private var query = ""
     @State private var localOnly = false
+    @State private var showAllEpisodes = false
     @State private var showReleases = false
     @State private var editing = false
     @State private var deleting = false
     @State private var detailError: String?
+    @State private var episodeInfoRetry = UUID()
     @State private var episodePage = 0
     @State private var episodeLayout: EpisodeLayout = .cards
+    @State private var trailerOpen = false
+    @State private var showAddForDownload = false
     @AppStorage("player.lightsOff") private var lightsOff = false
     private var inlineItem: PlayerItem? {
         guard active, !mode.playerDetached, store.playerItem?.seriesID == series.id else { return nil }
         return store.playerItem
+    }
+    private var resumeEpisode: Episode? {
+        let playable = series.downloads.filter { store.videoURL($0) != nil }
+        if let partial = playable.filter({ ($0.playback?.position ?? 0) > 0 && ($0.playback?.fraction ?? 1) < 0.95 })
+            .max(by: { ($0.playback?.updated ?? .distantPast) < ($1.playback?.updated ?? .distantPast) }) { return partial }
+        return playable.filter { !$0.watched }.min(by: { $0.number < $1.number })
+            ?? playable.max(by: { $0.number < $1.number })
     }
     private var contentBrightness: Double { lightsOff && store.playerItem?.seriesID == series.id ? 0.22 : 1 }
     private var accent: Color { look.style.accent }
@@ -85,6 +98,7 @@ struct DetailView: View {
         let listed = count > 0 ? Array(1...count) : []
         let all = Set(catalog + listed + series.downloads.map(\.number) + (self.catalog == nil ? [series.nextEpisode] : []))
         return all.filter { n in
+            (showAllEpisodes || localOnly || !query.isEmpty || n == number) &&
             (!localOnly || store.videoURL(episode(n)) != nil) &&
             (query.isEmpty || title(n).localizedCaseInsensitiveContains(query) || String(n) == query)
         }.sorted()
@@ -131,6 +145,16 @@ struct DetailView: View {
             .onChange(of: store.releases.count) { _, count in
                 if count > 0 { showReleases = true; reader.scrollTo("releases", anchor: .top) }
             }
+            .confirmationDialog("Add this anime to your library before downloading?", isPresented: $showAddForDownload, titleVisibility: .visible) {
+                Button("Add to library and find episode") {
+                    guard let catalog else { return }
+                    store.followDiscovery(catalog)
+                    if let id = store.followedID(catalog) { openRelated?(id) }
+                    Task { await store.refresh() }
+                }
+            } message: {
+                Text("Cairo saves episode transfers and local playback under a library title.")
+            }
         }
         .task(id: series.malID) {
             guard !Store.isDesignDemo else { return }
@@ -169,9 +193,9 @@ struct DetailView: View {
             RelatedAnimePage(item: item, openSeries: { id in
                 related = nil
                 openRelated?(id)
-            })
+            }, openGenre: openGenre)
         }
-        .task(id: "\(series.malID)-\(number)") {
+        .task(id: "\(series.malID)-\(number)-\(episodeInfoRetry)") {
             guard !Store.isDesignDemo else { return }
             detailError = nil
             do { _ = try await store.loadEpisodeInfo(series, number: number) }
@@ -224,6 +248,8 @@ struct DetailView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("\(number). \(title(number))").font(.title2.bold())
+                Button("Browse episodes", systemImage: "list.bullet") { showAllEpisodes = true }
+                    .buttonStyle(GlowButtonStyle(compact: true))
                 Spacer()
                 if store.videoURL(episode(number)) != nil {
                     Button("Play episode", systemImage: "play.fill") {
@@ -254,7 +280,11 @@ struct DetailView: View {
             if let synopsis = info?.synopsis, !synopsis.isEmpty {
                 Text(synopsis).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
             } else if let detailError {
-                Text(detailError).font(.caption).foregroundStyle(.secondary)
+                HStack {
+                    Text(detailError).font(.caption).foregroundStyle(.secondary)
+                    Button("Retry episode details") { episodeInfoRetry = UUID() }
+                        .buttonStyle(GlowButtonStyle(compact: true))
+                }
             } else {
                 Text("No description available for this episode.").font(.caption).foregroundStyle(.secondary)
             }
@@ -270,6 +300,9 @@ struct DetailView: View {
             HStack {
                 CairoSectionTitle(title: "Episodes")
                 Text("\(numbers.count)").font(.caption).foregroundStyle(.secondary)
+                Button(showAllEpisodes ? "Show current" : "Show all", systemImage: showAllEpisodes ? "line.3.horizontal.decrease" : "square.grid.2x2") {
+                    showAllEpisodes.toggle(); episodePage = 0
+                }.buttonStyle(GlowButtonStyle(compact: true))
                 Spacer()
                 Picker("Episode range", selection: $episodePage) {
                     ForEach(0..<(numbers.isEmpty ? 0 : pageCount), id: \.self) { page in
@@ -386,16 +419,43 @@ struct DetailView: View {
                             Button("Add to library", systemImage: "plus") { store.followDiscovery(catalog) }
                                 .disabled(catalog.idMal == nil)
                         }
+                        if store.followedID(catalog) == nil {
+                            Button("Find downloads", systemImage: "arrow.down.circle") { showAddForDownload = true }
+                                .disabled(catalog.idMal == nil)
+                        }
                     }
                     if catalog == nil { Button("Edit show") { editing = true } }
-                    if let url = extras?.trailerURL ?? details?.trailer?.url.flatMap(URL.init(string:)), url.scheme == "https" {
+                    if let resumeEpisode {
+                        Button("Continue watching · Ep \(resumeEpisode.number)", systemImage: "play.fill") {
+                            store.playPreferred(resumeEpisode, series: series)
+                        }
+                    }
+                    if youtubeTrailerID != nil {
+                        Button(trailerOpen ? "Close trailer" : "Watch trailer", systemImage: "play.rectangle") {
+                            trailerOpen.toggle()
+                        }
+                    } else if let url = extras?.trailerURL ?? details?.trailer?.url.flatMap(URL.init(string:)), url.scheme == "https" {
                         Link(destination: url) { Label("Watch trailer", systemImage: "play.rectangle") }
                     }
                 }.buttonStyle(GlowButtonStyle(compact: true))
+                if trailerOpen, let trailerID = youtubeTrailerID {
+                    YouTubeTrailerView(id: trailerID)
+                        .frame(maxWidth: .infinity).frame(height: 300)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                        .accessibilityLabel("Trailer for \(series.title)")
+                    if let url = URL(string: "https://www.youtube.com/watch?v=\(trailerID)") {
+                        Link(destination: url) {
+                            Label("Open trailer on YouTube if embedding is unavailable", systemImage: "arrow.up.right.square")
+                        }
+                        .font(.caption)
+                    }
+                }
                 if let genres = details?.genres {
                     HStack { ForEach(genres, id: \.name) { genre in
-                        Text(genre.name).font(.caption.weight(.semibold)).padding(.horizontal, 9).padding(.vertical, 5)
+                        Button(genre.name) { openGenre?(genre.name) }
+                            .font(.caption.weight(.semibold)).padding(.horizontal, 9).padding(.vertical, 5)
                             .background(accent.opacity(0.22), in: Capsule())
+                            .buttonStyle(.plain).help("Explore \(genre.name) anime")
                     } }
                 }
                 if let synopsis = details?.synopsis, !synopsis.isEmpty {
@@ -515,9 +575,42 @@ struct DetailView: View {
                             .help("Other transfer options")
                         }.padding(10).librarySurface(radius: 10)
                     }
-                    Button("Refresh transfer status") { Task { await store.refreshTorrents() } }.buttonStyle(GlowButtonStyle(compact: true))
+                    Button("Check torrent status") { Task { await store.refreshTorrents() } }.buttonStyle(GlowButtonStyle(compact: true))
                 }.padding(.top, 12)
             }
         }.padding(16).librarySurface(radius: 12).id("releases")
+    }
+}
+
+private extension DetailView {
+    var youtubeTrailerID: String? {
+        if let trailer = extras?.trailer, trailer.site?.lowercased() == "youtube",
+           let id = trailer.id, Self.validYouTubeID(id) { return id }
+        guard let raw = details?.trailer?.url, let url = URLComponents(string: raw),
+              ["youtube.com", "www.youtube.com", "youtu.be"].contains(url.host?.lowercased() ?? "") else { return nil }
+        let candidate = url.host?.lowercased() == "youtu.be" ? String(url.path.dropFirst()) : url.queryItems?.first(where: { $0.name == "v" })?.value
+        guard let candidate, Self.validYouTubeID(candidate) else { return nil }
+        return candidate
+    }
+    static func validYouTubeID(_ id: String) -> Bool {
+        !id.isEmpty && id.count <= 64 && id.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
+    }
+}
+
+private struct YouTubeTrailerView: NSViewRepresentable {
+    let id: String
+    func makeNSView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.mediaTypesRequiringUserActionForPlayback = .all
+        let view = WKWebView(frame: .zero, configuration: config)
+        view.underPageBackgroundColor = .black
+        return view
+    }
+    func updateNSView(_ view: WKWebView, context: Context) {
+        guard view.url?.path != "/embed/\(id)",
+              let url = URL(string: "https://www.youtube.com/embed/\(id)?playsinline=1") else { return }
+        var request = URLRequest(url: url)
+        request.setValue("https://www.youtube.com/", forHTTPHeaderField: "Referer")
+        view.load(request)
     }
 }

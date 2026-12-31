@@ -328,7 +328,6 @@ struct MainView: View {
             } label: { Image(systemName: "ellipsis.circle") }
                 .menuStyle(.borderlessButton).fixedSize().help("More actions")
                 .padding(8).modifier(FloatingToolbarSurface())
-            SupportCoffeeButton()
         }
         .overlay(alignment: .topTrailing) {
             if searchExpanded && !globalQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -472,13 +471,16 @@ struct MainView: View {
                     .shadow(color: toastMenuSelection == destination.title ? look.style.accent.opacity(0.4) : .clear, radius: 8)
                     .offset(y: index < toastMenuRevealed ? 0 : -14)
                     .opacity(index < toastMenuRevealed ? 1 : 0)
-                    .allowsHitTesting(index < toastMenuRevealed)
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.14).delay(Double(index) * 0.025), value: toastMenuRevealed)
+                    .allowsHitTesting(toastMenuOpen)
                     .onHover { hovered in
                         toastMenuHover = hovered ? destination.title : nil
                     }
                     .help(destination.title)
                     .accessibilityLabel(destination.title)
                 }
+                SupportCoffeeButton(compact: true)
+                    .help("Buy me a coffee")
             }
             HStack(alignment: .top, spacing: 10) {
                 Text(toastMenuHover ?? toastMenuSelection)
@@ -492,7 +494,7 @@ struct MainView: View {
                 ForEach(toastSubmenuItems, id: \.title) { item in
                     Button {
                         if toastMenuSelection != "Settings" {
-                            withAnimation(.easeOut(duration: 0.16)) { toastMenuOpen = false }
+                            toastMenuOpen = false
                         }
                         item.action()
                     } label: {
@@ -542,7 +544,7 @@ struct MainView: View {
     private var toastSubmenuItems: [(title: String, icon: String, action: () -> Void)] {
         switch toastMenuSelection {
         case "Anime": return [
-            ("Discover", "sparkle.magnifyingglass", { navigate(.discover) }),
+            ("Discover anime", "sparkle.magnifyingglass", { openHome() }),
             ("My anime", "square.grid.2x2", { navigate(.library) }),
             ("Schedule", "calendar", { navigate(.schedule) })]
         case "Library": return [("Open library", "square.grid.2x2", { navigate(.library) })]
@@ -553,12 +555,12 @@ struct MainView: View {
                 selectedSettingsPage = page
             })
         }
-        default: return [("Open", "arrow.right", { navigate(.discover) })]
+        default: return [("Open", "arrow.right", { openHome() })]
         }
     }
     private var quickDestinations: [(title: String, icon: String, action: () -> Void)] {
         var result: [(String, String, () -> Void)] = [
-            ("Anime", "play.rectangle.on.rectangle", { navigate(.discover) }),
+            ("Anime", "play.rectangle.on.rectangle", { openHome() }),
             ("Library", "square.grid.2x2", { navigate(.library) }),
             ("Schedule", "calendar", { navigate(.schedule) }),
             ("Downloads", "arrow.down.circle", { navigate(.downloads) }),
@@ -583,17 +585,9 @@ struct MainView: View {
             return
         }
         toastRevealTask?.cancel()
-        toastMenuRevealed = reduceMotion ? quickDestinations.count : 0
+        toastMenuRevealed = 0
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) { toastMenuOpen = true }
-        if !reduceMotion {
-            toastRevealTask = Task { @MainActor in
-                for step in 1...quickDestinations.count {
-                    if Task.isCancelled || !toastMenuOpen { return }
-                    withAnimation(.easeOut(duration: 0.12)) { toastMenuRevealed = step }
-                    try? await Task.sleep(for: .milliseconds(25))
-                }
-            }
-        }
+        toastMenuRevealed = quickDestinations.count
     }
     private func closeToastMenu() {
         toastRevealTask?.cancel()
@@ -618,7 +612,7 @@ struct MainView: View {
             .overlay(alignment: alignment) {
                 if dockVisible {
                     CairoDock(layout: layout, narrow: narrow, showLabels: dockLabels, selected: dockSelection,
-                              navigate: { navigate($0) }, settings: { store.settings = true })
+                              navigate: { target in target == .discover ? openHome() : navigate(target) }, settings: { store.settings = true })
                         .padding(12)
                 }
             }
@@ -666,9 +660,9 @@ struct MainView: View {
             DownloadsView()
         case .detail:
             if let item = page.catalog {
-                RelatedAnimePage(item: item, openSeries: openSeries, embedded: true, scrollMemory: page.scroll, openCatalog: openCatalog)
+                RelatedAnimePage(item: item, openSeries: openSeries, embedded: true, scrollMemory: page.scroll, openCatalog: openCatalog, openGenre: openAnimeGenre)
             } else if let series = store.library.series.first(where: { $0.id == page.seriesID }) {
-                DetailView(series: series, openRelated: openSeries, openCatalog: openCatalog, active: active, scrollMemory: page.scroll)
+                DetailView(series: series, openRelated: openSeries, openCatalog: openCatalog, openGenre: openAnimeGenre, active: active, scrollMemory: page.scroll)
             } else {
                 AnimePosterLibrary(openSeries: openSeries)
             }
@@ -689,6 +683,17 @@ struct MainView: View {
         pageIndex = pages.count - 1
         if let seriesID { store.selected = seriesID; store.releases = [] }
     }
+    private func openHome() {
+        closeSearch()
+        toastMenuOpen = false
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            pages = [PageRoute(section: .discover)]
+            pageIndex = 0
+            animateEntrance = false
+        }
+    }
     private func moveHistory(_ delta: Int, fallback: KairoSection? = nil) {
         let next = pageIndex + delta
         guard pages.indices.contains(next) else {
@@ -706,6 +711,10 @@ struct MainView: View {
     private func openCatalog(_ item: DiscoveryAnime) {
         if let id = store.followedID(item) { openSeries(id) }
         else { navigate(.detail, catalog: item) }
+    }
+    private func openAnimeGenre(_ genre: String) {
+        openHome()
+        pages[0].animeBrowse.genres = [genre]
     }
     private var continuing: [(series: Series, episode: Episode)] {
         store.library.series.compactMap { series -> (series: Series, episode: Episode)? in
