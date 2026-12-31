@@ -457,6 +457,10 @@ struct MainView: View {
                         toastMenuSelection = destination.title
                         toastMenuHover = destination.title
                         selectedSettingsPage = nil
+                        if destination.title != "Settings" {
+                            toastMenuOpen = false
+                            destination.action()
+                        }
                     } label: {
                         Group {
                             if destination.title == "Anime" { AnimeMenuGlyph().frame(width: 23, height: 23) }
@@ -475,6 +479,10 @@ struct MainView: View {
                     .allowsHitTesting(toastMenuOpen)
                     .onHover { hovered in
                         toastMenuHover = hovered ? destination.title : nil
+                        if hovered {
+                            toastMenuSelection = destination.title
+                            selectedSettingsPage = nil
+                        }
                     }
                     .help(destination.title)
                     .accessibilityLabel(destination.title)
