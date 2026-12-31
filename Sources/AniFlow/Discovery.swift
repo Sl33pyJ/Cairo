@@ -74,6 +74,39 @@ extension API {
         guard let result = try JSONDecoder().decode(Response.self, from: data).data else { throw AppError.message("AniList returned no discovery data.") }
         return DiscoveryPage(media: result.Page.media, hasNextPage: result.Page.pageInfo.hasNextPage)
     }
+
+    func discoveryPrefixPage(search: String, page: Int = 1) async throws -> DiscoveryPage {
+        let query = "query($search: String!) { animePage(page: \(page), perPage: 50, filter: { search: $search }) { pageInfo { hasNextPage } items { id idMal title { romaji english native } coverImage { extraLarge large } bannerImage genres { name } status episodes averageScore description format season seasonYear duration nextAiringEpisode { episode airingAt } } } }"
+        let variables = try JSONSerialization.data(withJSONObject: ["search": search])
+        var components = URLComponents(string: "https://taizen.moe/api/graphql")!
+        components.queryItems = [URLQueryItem(name: "query", value: query),
+                                 URLQueryItem(name: "variables", value: String(decoding: variables, as: UTF8.self))]
+        var request = URLRequest(url: components.url!, timeoutInterval: 12)
+        request.setValue("Cairo/0.3.13", forHTTPHeaderField: "User-Agent")
+        let (data, response) = try await session.data(for: request)
+        guard (response as? HTTPURLResponse)?.statusCode == 200,
+              var root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let payload = root["data"] as? [String: Any],
+              let page = payload["animePage"] as? [String: Any],
+              let info = page["pageInfo"] as? [String: Any],
+              let entries = page["items"] as? [[String: Any]] else {
+            throw AppError.message("Prefix search is temporarily unavailable.")
+        }
+        let prefix = search.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
+        let matching = entries.compactMap { entry -> [String: Any]? in
+            guard let title = entry["title"] as? [String: Any] else { return nil }
+            let names = [title["english"], title["romaji"], title["native"]].compactMap { $0 as? String }
+            guard names.contains(where: { $0.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current).hasPrefix(prefix) }) else { return nil }
+            var value = entry
+            value["genres"] = ((entry["genres"] as? [[String: Any]]) ?? []).compactMap { $0["name"] as? String }
+            return value
+        }
+        root = ["items": matching]
+        let normalized = try JSONSerialization.data(withJSONObject: root)
+        struct Payload: Decodable { let items: [DiscoveryAnime] }
+        return DiscoveryPage(media: try JSONDecoder().decode(Payload.self, from: normalized).items,
+                             hasNextPage: info["hasNextPage"] as? Bool ?? false)
+    }
 }
 
 @MainActor final class DiscoveryStore: ObservableObject {
@@ -87,6 +120,20 @@ extension API {
     @Published var hasMore = false
     @Published var loadingMore = false
     @Published var searchIssue: String?
+    @Published var prefixResultsFromTaizen = false
+    func localMatches(_ query: String, genres: Set<String>, format: String, airingOnly: Bool) -> [DiscoveryAnime] {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+            .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
+        var seen = Set<Int>()
+        return (trending + airing + popular + recent + schedule).filter { item in
+            guard seen.insert(item.id).inserted else { return false }
+            let names = [item.title.english, item.title.romaji, item.title.native].compactMap { $0 }
+            return (term.isEmpty || names.contains { $0.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current).hasPrefix(term) })
+                && (genres.isEmpty || genres.isSubset(of: Set(item.genres ?? [])))
+                && (format.isEmpty || item.format == format)
+                && (!airingOnly || item.status == "RELEASING")
+        }
+    }
     private var searchPage = 1
     private var searchGeneration = UUID()
     @Published var loading = false
@@ -140,12 +187,29 @@ extension API {
         let generation = UUID()
         searchGeneration = generation
         searchPage = 1; hasMore = false; loadingMore = false; searchIssue = nil
+        let prefixSearch = (1...2).contains(text.trimmingCharacters(in: .whitespacesAndNewlines).count) && genres.isEmpty && format.isEmpty && !airing
         do {
-            let found = try await api.discoveryPage(search: text, sort: sort, airing: airing, genres: genres, format: format)
+            let found: API.DiscoveryPage
+            var usedTaizen = false
+            if prefixSearch {
+                do {
+                    found = try await api.discoveryPrefixPage(search: text)
+                    usedTaizen = true
+                } catch {
+                    found = try await api.discoveryPage(search: text, sort: sort, airing: airing, genres: genres, format: format)
+                }
+            } else {
+                found = try await api.discoveryPage(search: text, sort: sort, airing: airing, genres: genres, format: format)
+            }
             guard !Task.isCancelled, searchGeneration == generation else { return }
-            results = found.media; hasMore = found.hasNextPage
+            prefixResultsFromTaizen = usedTaizen
+            let local = prefixSearch ? localMatches(text, genres: Set(genres), format: format, airingOnly: airing) : []
+            let existing = Set(local.map(\.id))
+            results = local + found.media.filter { !existing.contains($0.id) }
+            hasMore = found.hasNextPage
         } catch {
             if !Task.isCancelled && searchGeneration == generation {
+                prefixResultsFromTaizen = false
                 results = []; searchIssue = error.localizedDescription
             }
         }
@@ -156,7 +220,9 @@ extension API {
         loadingMore = true; searchIssue = nil
         defer { if searchGeneration == generation { loadingMore = false } }
         do {
-            let found = try await api.discoveryPage(search: text, sort: sort, airing: airing, genres: genres, format: format, page: searchPage + 1)
+            let found = try await (prefixResultsFromTaizen
+                ? api.discoveryPrefixPage(search: text, page: searchPage + 1)
+                : api.discoveryPage(search: text, sort: sort, airing: airing, genres: genres, format: format, page: searchPage + 1))
             guard !Task.isCancelled, searchGeneration == generation else { return }
             let existing = Set(results.map(\.id))
             results += found.media.filter { !existing.contains($0.id) }
@@ -304,6 +370,7 @@ struct DiscoveryHome: View {
         .task(id: searchTaskKey) {
             guard searching else { searchingNow = false; return }
             searchingNow = true
+            discovery.results = discovery.localMatches(search, genres: genres, format: format, airingOnly: airingOnly)
             try? await Task.sleep(nanoseconds: 300_000_000)
             guard !Task.isCancelled else { return }
             await discovery.search(api: store.api, text: search, genres: genres.sorted(), format: format, sort: sort, airing: airingOnly)
@@ -321,12 +388,6 @@ struct DiscoveryHome: View {
     }
     private var scrollContent: some View {
         VStack(spacing: 0) {
-            VStack(spacing: 8) {
-                discoveryHeading
-                controls
-            }
-            .padding(.horizontal, 22).padding(.top, 8).padding(.bottom, 10)
-            .background(.regularMaterial)
             ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 if let issue = discovery.issue {
@@ -336,7 +397,12 @@ struct DiscoveryHome: View {
                 if discovery.loading && discovery.trending.isEmpty {
                     ProgressView("Loading discovery…").frame(maxWidth: .infinity).padding(30)
                 }
-                Text("Catalog and artwork · AniList").font(.caption).foregroundStyle(.secondary)
+                if searching && discovery.prefixResultsFromTaizen {
+                    Link("Search results from Taizen", destination: URL(string: "https://taizen.moe")!)
+                        .font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Text("Catalog and artwork · AniList").font(.caption).foregroundStyle(.secondary)
+                }
             }.padding(.horizontal, 22).padding(.top, 12).padding(.bottom, 84)
                 .frame(maxWidth: 1500).frame(maxWidth: .infinity)
                 .background { ScrollPositionReader(memory: scrollMemory) }
@@ -479,7 +545,11 @@ struct DiscoveryHome: View {
                 LinearGradient(colors: [.black.opacity(0.58), .clear], startPoint: .leading, endPoint: .trailing)
                 VStack(alignment: .leading, spacing: 9) {
                     Text("FEATURED SERIES").font(.system(size: 10, weight: .bold)).tracking(2.2).foregroundStyle(.white.opacity(0.8))
-                    TitleArtwork(title: item.name, id: .anime(item))
+                    TitleArtwork(title: item.title.native ?? item.name, id: .anime(item))
+                    if let native = item.title.native, native != item.name {
+                        Text(item.name).font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.82)).textSelection(.enabled)
+                    }
                     Text((item.genres ?? []).prefix(4).joined(separator: "  ·  ")).font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.8))
                     HStack(spacing: 9) {
                         Button { showCatalog(item) } label: { Label("View details", systemImage: "info.circle") }

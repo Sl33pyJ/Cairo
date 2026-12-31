@@ -298,7 +298,13 @@ struct MainView: View {
                 }
             }
             Spacer(minLength: 4)
-            searchControl
+            if section == .discover {
+                AnimeBrowseTopBar(state: pages[pageIndex].animeBrowse) {
+                    Task { await discovery.load(api: store.api, followed: store.library.series, force: true) }
+                }
+            } else {
+                searchControl
+            }
             Menu {
                 if menuBarContent {
                     Button("Close to menu bar") { mode.closeToMenu() }

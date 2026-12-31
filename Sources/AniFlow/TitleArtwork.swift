@@ -33,6 +33,17 @@ private actor LogoLookup {
         case .screen(let identifier):
             imdb = identifier
         case .anime(let mal, let aniList):
+            if let aniList, aniList > 0,
+               let logo = URL(string: "https://taizen.moe/i/a/\(aniList)/logo") {
+                var probe = URLRequest(url: logo, timeoutInterval: 5)
+                probe.httpMethod = "HEAD"
+                if let (_, response) = try? await URLSession.shared.data(for: probe),
+                   let http = response as? HTTPURLResponse,
+                   http.statusCode == 200,
+                   http.value(forHTTPHeaderField: "Content-Type")?.lowercased().hasPrefix("image/") == true {
+                    return logo
+                }
+            }
             guard let identifier = mal ?? aniList, identifier > 0 else { return nil }
             let key = mal == nil ? "anilist_id" : "mal_id"
             guard let url = URL(string: "https://api.ani.zip/mappings?\(key)=\(identifier)") else { return nil }
@@ -59,16 +70,20 @@ struct TitleArtwork: View {
     var textSize: CGFloat = 32
     @AppStorage("appearance.titleLogos") private var enabled = true
     @State private var logo: NSImage?
-    private var usesNativeScript: Bool {
-        title.unicodeScalars.contains { (0x2E80...0x9FFF).contains($0.value) || (0xAC00...0xD7AF).contains($0.value) }
-    }
-
+    @State private var logoFromTaizen = false
     var body: some View {
         Group {
-            if enabled, let logo, !usesNativeScript {
-                Image(nsImage: logo).resizable().scaledToFit()
-                    .frame(maxWidth: 350, maxHeight: height, alignment: .leading)
-                    .shadow(color: .black.opacity(0.65), radius: 5, y: 2)
+            if enabled, let logo {
+                VStack(alignment: .leading, spacing: 2) {
+                    Image(nsImage: logo).resizable().scaledToFit()
+                        .frame(maxWidth: 350, maxHeight: height, alignment: .leading)
+                        .shadow(color: .black.opacity(0.65), radius: 5, y: 2)
+                    if logoFromTaizen {
+                        Link("Title artwork from Taizen", destination: URL(string: "https://taizen.moe")!)
+                            .font(.system(size: 9, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.7))
+                    }
+                }
             } else {
                 Text(title).font(.system(size: textSize, weight: .semibold))
                     .tracking(-0.7).lineLimit(2).textSelection(.enabled)
@@ -85,10 +100,14 @@ struct TitleArtwork: View {
         }
         .task(id: enabled ? id : nil) {
             logo = nil
+            logoFromTaizen = false
             guard enabled, !Store.isDesignDemo, let url = await LogoLookup.shared.url(for: id),
                   !Task.isCancelled else { return }
             let image = await ArtworkStore.shared.image(for: url, maxPixels: 1024)
-            if !Task.isCancelled { logo = image }
+            if !Task.isCancelled {
+                logo = image
+                logoFromTaizen = image != nil && url.host == "taizen.moe"
+            }
         }
     }
 }
