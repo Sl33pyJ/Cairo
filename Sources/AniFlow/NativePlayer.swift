@@ -86,18 +86,19 @@ struct NativePlayer: View {
             store.playback.close()
             if mode.playerDetached { mode.closeDetached() } else { store.playerItem = nil }
         }) {
-            HStack(spacing: 18) {
-                Toggle("Autoplay", isOn: $autoplay).fixedSize()
-                Toggle("Auto skip", isOn: $autoSkip).fixedSize()
-                Toggle("Auto next", isOn: $autoNext).fixedSize()
-                Toggle("Lights off", isOn: $lightsOff).fixedSize()
-                Spacer()
+            VStack(alignment: .leading, spacing: 8) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 135), spacing: 12)], alignment: .leading, spacing: 8) {
+                    playerToggle("Autoplay", isOn: $autoplay)
+                    playerToggle("Auto skip", isOn: $autoSkip)
+                    playerToggle("Auto next", isOn: $autoNext)
+                    playerToggle("Lights off", isOn: $lightsOff)
+                }
                 if let activeSkip {
                     Button(activeSkip.skipType == "op" ? "Skip opening" : "Skip ending") { skip(activeSkip) }
                         .buttonStyle(GlowButtonStyle(prominent: true))
                 }
             }
-            .font(.caption).toggleStyle(MagneticSwitchStyle()).controlSize(.small)
+            .font(.caption).controlSize(.small)
         }
         .onAppear { start() }
         .onDisappear { stop() }
@@ -110,6 +111,16 @@ struct NativePlayer: View {
             }.hidden()
         }
         .task(id: item.id) { await loadSkips() }
+    }
+    private func playerToggle(_ title: String, isOn: Binding<Bool>) -> some View {
+        HStack(spacing: 7) {
+            Text(title).lineLimit(1)
+            Toggle(title, isOn: isOn)
+                .labelsHidden()
+                .toggleStyle(MagneticSwitchStyle(compact: true))
+                .accessibilityLabel(title)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
     private func start() {
         let key = "anime:" + item.id

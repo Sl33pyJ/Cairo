@@ -96,7 +96,7 @@ struct MainView: View {
     @State private var toastMenuOpen = false
     @State private var toastMenuRevealed = 0
     @State private var toastRevealTask: Task<Void, Never>?
-    @State private var toastMenuSelection = "Anime"
+    @State private var toastMenuSelection = ""
     @State private var toastHover = false
     @State private var toastMenuHover: String?
     @State private var menuResizeStart: NSSize?
@@ -369,6 +369,8 @@ struct MainView: View {
         }
         .buttonStyle(.plain)
         .modifier(FloatingToolbarSurface())
+        .frame(width: 50, height: 50)
+        .contentShape(Circle())
         .overlay(Circle().strokeBorder(look.style.accent.opacity(toastMenuOpen || toastHover ? 0.9 : 0), lineWidth: 1)
             .shadow(color: look.style.accent.opacity(toastMenuOpen || toastHover ? 0.7 : 0), radius: 8))
         .onHover { hovered in withAnimation(.easeOut(duration: 0.12)) { toastHover = hovered } }
@@ -461,12 +463,7 @@ struct MainView: View {
                 ForEach(Array(quickDestinations.enumerated()), id: \.offset) { index, destination in
                     Button {
                         toastMenuSelection = destination.title
-                        toastMenuHover = destination.title
                         selectedSettingsPage = nil
-                        if destination.title != "Settings" {
-                            toastMenuOpen = false
-                            destination.action()
-                        }
                     } label: {
                         Group {
                             if destination.title == "Anime" { AnimeMenuGlyph().frame(width: 23, height: 23) }
@@ -485,10 +482,6 @@ struct MainView: View {
                     .allowsHitTesting(toastMenuOpen)
                     .onHover { hovered in
                         toastMenuHover = hovered ? destination.title : nil
-                        if hovered {
-                            toastMenuSelection = destination.title
-                            selectedSettingsPage = nil
-                        }
                     }
                     .help(destination.title)
                     .accessibilityLabel(destination.title)
@@ -497,13 +490,7 @@ struct MainView: View {
                     .help("Buy me a coffee")
             }
             HStack(alignment: .top, spacing: 10) {
-                Text(toastMenuHover ?? toastMenuSelection)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(look.style.accent)
-                    .frame(width: 142, height: 42, alignment: .leading)
-                    .padding(.horizontal, 12)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 13))
-                    .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(look.style.accent.opacity(0.35), lineWidth: 0.8))
+            if !toastMenuSelection.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(toastSubmenuItems, id: \.title) { item in
                     Button {
@@ -530,8 +517,8 @@ struct MainView: View {
             .padding(7)
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 13))
             .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(look.style.accent.opacity(0.35), lineWidth: 0.8))
-            }
             .padding(.top, CGFloat(quickDestinations.firstIndex(where: { $0.title == toastMenuSelection }) ?? 0) * 50)
+            }
             if toastMenuSelection == "Settings", let selectedSettingsPage {
                 VStack(alignment: .leading, spacing: 8) {
                     Button {
@@ -550,6 +537,20 @@ struct MainView: View {
                 .padding(12)
                 .background(look.style.base.opacity(0.96), in: RoundedRectangle(cornerRadius: 18))
                 .transition(.opacity.combined(with: .offset(x: -10)))
+            }
+        }
+        }
+        .overlay(alignment: .topLeading) {
+            if let hover = toastMenuHover, hover != toastMenuSelection,
+               let index = quickDestinations.firstIndex(where: { $0.title == hover }) {
+                Text(hover)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(look.style.foreground)
+                    .padding(.horizontal, 12).frame(height: 42)
+                    .background(.regularMaterial, in: Capsule())
+                    .overlay(Capsule().strokeBorder(look.style.accent.opacity(0.55), lineWidth: 0.8))
+                    .offset(x: 62, y: CGFloat(index) * 50)
+                    .allowsHitTesting(false)
             }
         }
         .accessibilityElement(children: .contain)
@@ -600,6 +601,8 @@ struct MainView: View {
         }
         toastRevealTask?.cancel()
         toastMenuRevealed = 0
+        toastMenuSelection = ""
+        toastMenuHover = nil
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) { toastMenuOpen = true }
         toastMenuRevealed = quickDestinations.count
     }

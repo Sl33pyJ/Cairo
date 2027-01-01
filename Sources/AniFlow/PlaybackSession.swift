@@ -9,11 +9,14 @@ import Combine
     @Published private(set) var title: String?
     @Published private(set) var key: String?
     @Published private(set) var isPlaying = false
+    @Published private(set) var trackPreferenceRevision = 0
     private var status: AnyCancellable?
     var onProgress: ((Double, Double) -> Void)?
     private var timeObserver: Any?
 
     init() {
+        player.volume = Float(UserDefaults.standard.object(forKey: "player.volume") as? Double ?? 1)
+        player.defaultRate = Float(UserDefaults.standard.object(forKey: "player.speed") as? Double ?? 1)
         timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 5, preferredTimescale: 600), queue: .main) { [weak self] time in
             MainActor.assumeIsolated { self?.reportProgress(time.seconds) }
         }
@@ -36,10 +39,18 @@ import Combine
         self.title = title
         player.replaceCurrentItem(with: AVPlayerItem(url: url))
     }
-    // Start only after the seek completes so resumed videos and episode segments
-    // do not briefly play from the beginning. Ignore stale seeks after a switch.
+    // Apply saved track choices before the first frame so captions are present
+    // from the start, including when a new episode replaces the current item.
     func start(at position: Double = 0, autoplay: Bool = true) {
         guard let item = player.currentItem else { return }
+        Task { [weak self, weak item] in
+            guard let self, let item else { return }
+            await applyTrackPreferences(to: item)
+            guard player.currentItem === item else { return }
+            startPrepared(item: item, at: position, autoplay: autoplay)
+        }
+    }
+    private func startPrepared(item: AVPlayerItem, at position: Double, autoplay: Bool) {
         guard position.isFinite, position > 0 else {
             if autoplay { player.play() }
             return
@@ -51,6 +62,50 @@ import Combine
                 if autoplay { self.player.play() }
             }
         }
+    }
+    func applyTrackPreferencesToCurrentItem() async {
+        guard let item = player.currentItem else { return }
+        await applyTrackPreferences(to: item)
+    }
+    private func applyTrackPreferences(to item: AVPlayerItem) async {
+        let legible = try? await item.asset.loadMediaSelectionGroup(for: .legible)
+        let audible = try? await item.asset.loadMediaSelectionGroup(for: .audible)
+        guard player.currentItem === item else { return }
+        if let legible {
+            let enabled = UserDefaults.standard.object(forKey: "player.subtitlesEnabled") as? Bool ?? true
+            let language = UserDefaults.standard.string(forKey: "player.subtitleLanguage") ?? "Automatic"
+            let chosen = enabled ? preferredTrack(in: legible, language: language, fallback: true) : nil
+            item.select(chosen, in: legible)
+        }
+        if let audible {
+            let language = UserDefaults.standard.string(forKey: "player.audioLanguage") ?? "Automatic"
+            if language != "Automatic", let chosen = preferredTrack(in: audible, language: language, fallback: false) {
+                item.select(chosen, in: audible)
+            }
+        }
+        trackPreferenceRevision += 1
+    }
+    private func preferredTrack(in group: AVMediaSelectionGroup, language: String, fallback: Bool) -> AVMediaSelectionOption? {
+        if language != "Automatic" {
+            if let exact = group.options.first(where: { trackIdentifier($0) == language }) { return exact }
+        }
+        guard fallback else { return nil }
+        return group.options.first(where: { ($0.extendedLanguageTag ?? $0.locale?.identifier ?? "").hasPrefix("en") })
+            ?? group.defaultOption ?? group.options.first
+    }
+    func trackIdentifier(_ option: AVMediaSelectionOption) -> String {
+        option.extendedLanguageTag ?? option.locale?.identifier ?? option.displayName
+    }
+    func selectSubtitle(_ option: AVMediaSelectionOption?, in group: AVMediaSelectionGroup) {
+        UserDefaults.standard.set(option != nil, forKey: "player.subtitlesEnabled")
+        if let option { UserDefaults.standard.set(trackIdentifier(option), forKey: "player.subtitleLanguage") }
+        player.currentItem?.select(option, in: group)
+        trackPreferenceRevision += 1
+    }
+    func selectAudio(_ option: AVMediaSelectionOption, in group: AVMediaSelectionGroup) {
+        UserDefaults.standard.set(trackIdentifier(option), forKey: "player.audioLanguage")
+        player.currentItem?.select(option, in: group)
+        trackPreferenceRevision += 1
     }
     func toggle() {
         if player.timeControlStatus == .playing || player.timeControlStatus == .waitingToPlayAtSpecifiedRate {
@@ -87,7 +142,7 @@ struct PlayerPanel<Options: View>: View {
                 .frame(width: compact ? 320 : nil, height: compact ? 180 : nil)
                 .frame(maxWidth: compact ? 320 : .infinity, maxHeight: .infinity)
                 .background(.black)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .zIndex(2)
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 12) {
                     if let returnToTitle {
@@ -114,18 +169,19 @@ struct PlayerPanel<Options: View>: View {
                 }
                 .buttonStyle(QuietControlStyle())
                 options()
+                PlayerTrackSettings(session: session)
             }
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 10)
         }
-        .padding(10)
+        .padding(6)
         .foregroundStyle(.white)
-        .background(.black.opacity(0.82), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .background(.black.opacity(0.88), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay {
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .strokeBorder(look.style.accent.opacity(0.35), lineWidth: 0.8)
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(look.style.accent.opacity(0.42), lineWidth: 0.8)
                 .allowsHitTesting(false)
         }
-        .shadow(color: .black.opacity(0.22), radius: 12, y: 5)
+        .shadow(color: look.style.accent.opacity(0.08), radius: 16)
         .animation(reduced ? nil : look.pageAnimation, value: compact)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Now playing")

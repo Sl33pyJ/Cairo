@@ -922,9 +922,9 @@ int gm_stream_subtitle_segment(gm_stream *s, int src, int i, gm_buf *out, char *
     double seg_end = (i + 1 < s->n_seg) ? s->seg_starts[i + 1] : s->duration;
 
     out->len = 0;
-    // Fixed header matching Apple's mediasubtitlesegmenter (MPEGTS:900000 = 10s @ 90kHz,
-    // LOCAL 0 -> WebVTT cue times ARE absolute media times).
-    vtt_append(out, "WEBVTT\nX-TIMESTAMP-MAP=MPEGTS:900000,LOCAL:00:00:00.000\n\n", -1);
+    // Cue times and remuxed media timestamps share the same source clock.
+    // MPEGTS:900000 would shift every subtitle cue ten seconds late.
+    vtt_append(out, "WEBVTT\nX-TIMESTAMP-MAP=MPEGTS:0,LOCAL:00:00:00.000\n\n", -1);
 
     AVCodecContext *dec = open_sub_decoder(s, src);
     if (!dec) { set_err(err, errlen, "open sub decoder", 0); return -1; }

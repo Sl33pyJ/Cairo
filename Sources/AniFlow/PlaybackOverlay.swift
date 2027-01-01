@@ -73,9 +73,13 @@ struct PlaybackSurface: View {
     @AppStorage("player.hdr") private var hdr = "Automatic"
     @AppStorage("player.subtitleSize") private var subtitleSize = 1.0
     @AppStorage("player.subtitleBackground") private var subtitleBackground = true
+    @AppStorage("player.volume") private var volume = 1.0
+    @AppStorage("player.speed") private var speed = 1.0
     @State private var visibility = PlaybackVisibility()
     @State private var shown = true
-    @State private var category = "Video"
+    @State private var category = ""
+    @State private var toastHovered = false
+    @State private var hoveredCategory: String?
     @State private var position = 0.0
     @State private var duration = 0.0
     @State private var seeking = false
@@ -92,27 +96,41 @@ struct PlaybackSurface: View {
     var body: some View {
         GeometryReader { geometry in
             ZStack(alignment: .bottomLeading) {
-                Color.black
-                if fullscreen || !screen.presented { PlaybackCanvas(player: session.player, hdr: hdr) }
+                Color.black.clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                if fullscreen || !screen.presented {
+                    PlaybackCanvas(player: session.player, hdr: hdr)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+                Color.black.opacity(0.001)
+                    .contentShape(Rectangle())
+                    .onContinuousHover { phase in if case .active = phase { interact() } }
                 if screen.presented && !fullscreen {
                     Button("Return from full screen") { screen.close() }
                 } else {
                     VStack(alignment: .leading, spacing: 10) {
                         Spacer(minLength: 0)
-                        if visibility.menuOpen && geometry.size.height >= 360 { menu(maxHeight: geometry.size.height - 110, width: geometry.size.width) }
+                        if visibility.menuOpen && fullscreen {
+                            menu(maxHeight: geometry.size.height - 110, width: geometry.size.width)
+                        }
                         HStack(alignment: .bottom, spacing: 12) {
                             Button {
-                                visibility.menuOpen.toggle(); if visibility.menuOpen { revealMenu() } else { revealedMenuItems = 0 }; interact()
+                                visibility.menuOpen.toggle()
+                                category = ""
+                                revealedMenuItems = visibility.menuOpen ? categories.count : 0
+                                interact()
                             } label: {
-                                KairoGlyph().stroke(style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
-                                    .frame(width: 27, height: 27).frame(width: 42, height: 42)
+                                KairoMark(color: accent)
+                                    .frame(width: 26, height: 26).frame(width: 50, height: 50)
                             }
+                            .buttonStyle(.plain)
+                            .contentShape(Circle())
                             .background(.ultraThinMaterial, in: Circle())
-                            .overlay(Circle().strokeBorder(accent.opacity(0.5), lineWidth: 0.75))
+                            .overlay(Circle().strokeBorder(accent.opacity(toastHovered || visibility.menuOpen ? 1 : 0.5),
+                                                           lineWidth: toastHovered || visibility.menuOpen ? 1.5 : 0.75))
+                            .shadow(color: accent.opacity(toastHovered || visibility.menuOpen ? 0.65 : 0),
+                                    radius: toastHovered || visibility.menuOpen ? 12 : 0)
+                            .onHover { toastHovered = $0; if $0 { interact() } }
                             .accessibilityLabel("Playback settings").help("Video, audio and subtitle settings")
-                            .popover(isPresented: Binding(get: { visibility.menuOpen && geometry.size.height < 360 }, set: { visibility.menuOpen = $0 })) {
-                                menu(maxHeight: 320, width: 440).padding(16).preferredColorScheme(.dark)
-                            }
                             transport(width: geometry.size.width)
                             if let interval = activeSkip {
                                 Button(interval.skipType == "op" ? "Skip intro" : "Skip outro") {
@@ -130,8 +148,14 @@ struct PlaybackSurface: View {
                     .animation(reduced ? nil : .spring(response: 0.28, dampingFraction: 0.85), value: visibility.menuOpen)
                 }
             }
+            .overlay(alignment: .bottomLeading) {
+                if visibility.menuOpen && !fullscreen {
+                    menu(maxHeight: min(250, geometry.size.height - 100), width: min(460, geometry.size.width - 24))
+                        .padding(.leading, 14).padding(.bottom, 92)
+                        .zIndex(30)
+                }
+            }
             .foregroundStyle(.white).tint(accent).buttonStyle(.plain)
-            .onContinuousHover { phase in if case .active = phase { interact() } }
             .simultaneousGesture(TapGesture().onEnded { interact() })
         }
         .preferredColorScheme(.dark)
@@ -142,9 +166,17 @@ struct PlaybackSurface: View {
             shown = visibility.visible(at: date)
         }
         .task(id: session.key) { await loadTracks(); styleSubtitles(); interact() }
+        .onChange(of: session.trackPreferenceRevision) { _, _ in
+            Task { await loadTracks() }
+        }
         .onChange(of: subtitleSize) { _, _ in styleSubtitles() }
         .onChange(of: subtitleBackground) { _, _ in styleSubtitles() }
-        .onAppear { installKeys(); if visibility.menuOpen { revealMenu() } }
+        .onChange(of: volume) { _, value in session.player.volume = Float(value) }
+        .onChange(of: speed) { _, value in
+            session.player.defaultRate = Float(value)
+            if session.isPlaying { session.player.rate = Float(value) }
+        }
+        .onAppear { installKeys(); if visibility.menuOpen { revealedMenuItems = categories.count } }
         .onDisappear { if let keyMonitor { NSEvent.removeMonitor(keyMonitor); self.keyMonitor = nil } }
     }
     private var activeSkip: SkipInterval? { session.skipIntervals.first { $0.contains(position) } }
@@ -170,7 +202,8 @@ struct PlaybackSurface: View {
                 Text(clock(duration)).monospacedDigit()
             }.font(.caption2)
         }
-        .padding(12).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18))
+        .frame(maxWidth: min(700, max(260, width - 94)))
+        .padding(10).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
         .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(.white.opacity(0.15), lineWidth: 0.75))
     }
     private func control(_ icon: String, _ label: String, action: @escaping () -> Void) -> some View {
@@ -184,17 +217,35 @@ struct PlaybackSurface: View {
             arrangement {
                 ForEach(Array(categories.enumerated()), id: \.offset) { index, name in
                     Button { category = name; interact() } label: {
-                        Image(systemName: symbols[index]).frame(width: 38, height: 38)
+                        Image(systemName: symbols[index]).frame(width: 42, height: 42)
                     }
-                    .background(category == name ? accent.opacity(0.35) : Color.white.opacity(0.08), in: Circle())
+                    .buttonStyle(.plain)
+                    .contentShape(Circle())
+                    .background(.regularMaterial, in: Circle())
+                    .overlay(Circle().strokeBorder(category == name ? accent : accent.opacity(0.35), lineWidth: 1))
+                    .shadow(color: category == name ? accent.opacity(0.55) : .clear, radius: 10)
                     .offset(x: layout == "Fan" ? CGFloat(index * (3 - index)) * 8 : 0,
                             y: index < revealedMenuItems ? 0 : 18)
                     .opacity(index < revealedMenuItems ? 1 : 0)
                     .allowsHitTesting(index < revealedMenuItems)
+                    .onHover { hoveredCategory = $0 ? name : nil }
                     .accessibilityLabel(name).help(name)
                 }
             }
             .padding(.trailing, layout == "Fan" ? 16 : 0)
+            .overlay(alignment: .topLeading) {
+                if let hoveredCategory, let index = categories.firstIndex(of: hoveredCategory), category.isEmpty {
+                    Text(hoveredCategory)
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 10).frame(height: 36)
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .overlay(Capsule().strokeBorder(accent.opacity(0.5), lineWidth: 0.8))
+                        .offset(x: layout == "Row" ? CGFloat(index) * 50 : 50,
+                                y: layout == "Row" ? 0 : CGFloat(index) * 50)
+                        .allowsHitTesting(false)
+                }
+            }
+            if !category.isEmpty {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     HStack { Text(category).font(.headline); Spacer(); control("xmark", "Close playback settings") { visibility.menuOpen = false } }
@@ -205,6 +256,7 @@ struct PlaybackSurface: View {
             .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18))
             .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(accent.opacity(0.3), lineWidth: 0.75))
             .transition(.move(edge: .leading).combined(with: .opacity))
+            }
         }
         .transition(.asymmetric(insertion: .move(edge: .leading).combined(with: .opacity), removal: .opacity))
     }
@@ -212,21 +264,22 @@ struct PlaybackSurface: View {
         switch category {
         case "Audio":
             if let audio, !audio.options.isEmpty {
-                Picker("Audio track", selection: $audioIndex) {
+                Picker("Audio track", selection: Binding(get: { audioIndex }, set: { index in
+                    audioIndex = index
+                    if audio.options.indices.contains(index) { session.selectAudio(audio.options[index], in: audio) }
+                })) {
                     ForEach(Array(audio.options.enumerated()), id: \.offset) { i, option in Text(option.displayName).tag(i) }
-                }.onChange(of: audioIndex) { _, index in
-                    guard audio.options.indices.contains(index) else { return }
-                    session.player.currentItem?.select(audio.options[index], in: audio)
                 }
             } else { Text("This file has no selectable audio tracks.").font(.caption) }
-            Slider(value: Binding(get: { Double(session.player.volume) }, set: { session.player.volume = Float($0) }), in: 0...1) { Text("Volume") }
+            Slider(value: $volume, in: 0...1) { Text("Volume") }
         case "Subtitles":
             if let subtitles, !subtitles.options.isEmpty {
-                Picker("Subtitle track", selection: $subtitleIndex) {
+                Picker("Subtitle track", selection: Binding(get: { subtitleIndex }, set: { index in
+                    subtitleIndex = index
+                    session.selectSubtitle(subtitles.options.indices.contains(index) ? subtitles.options[index] : nil, in: subtitles)
+                })) {
                     Text("Off").tag(-1)
                     ForEach(Array(subtitles.options.enumerated()), id: \.offset) { i, option in Text(option.displayName).tag(i) }
-                }.onChange(of: subtitleIndex) { _, index in
-                    session.player.currentItem?.select(subtitles.options.indices.contains(index) ? subtitles.options[index] : nil, in: subtitles)
                 }
                 Text("Text size").font(.caption)
                 Slider(value: $subtitleSize, in: 0.7...1.8)
@@ -245,23 +298,17 @@ struct PlaybackSurface: View {
             Text("HDR is managed automatically by macOS in this build.").font(.caption)
             #endif
             Text("HDR needs an HDR source and a compatible display. It does not convert an SDR video to HDR.").font(.caption)
-            Picker("Speed", selection: Binding(get: { Double(session.player.defaultRate) }, set: {
-                session.player.defaultRate = Float($0)
-                if session.isPlaying { session.player.rate = Float($0) }
-            })) { ForEach([0.75, 1, 1.25, 1.5, 2], id: \.self) { Text(String(format: "%g×", $0)).tag($0) } }
-        }
-    }
-    private func revealMenu() {
-        revealedMenuItems = 0
-        guard !reduced else { revealedMenuItems = categories.count; return }
-        for count in 1...categories.count {
-            DispatchQueue.main.asyncAfter(deadline: .now() + Double(count) * 0.065) {
-                guard visibility.menuOpen else { return }
-                withAnimation(.easeOut(duration: 0.22)) { revealedMenuItems = count }
+            Picker("Speed", selection: $speed) {
+                ForEach([0.75, 1, 1.25, 1.5, 2], id: \.self) { Text(String(format: "%g×", $0)).tag($0) }
             }
         }
     }
-    private func interact() { visibility.lastInteraction = Date(); shown = true }
+    private func interact() {
+        let now = Date()
+        guard !shown || now.timeIntervalSince(visibility.lastInteraction) >= 0.1 else { return }
+        visibility.lastInteraction = now
+        shown = true
+    }
     private func seek(_ value: Double) {
         guard duration > 0 else { return }
         session.player.seek(to: CMTime(seconds: min(duration, max(0, value)), preferredTimescale: 600))
