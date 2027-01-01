@@ -1,0 +1,42 @@
+name: CairoQAHarness
+options:
+  bundleIdPrefix: app.cairo.qa
+  createIntermediateGroups: true
+settings:
+  base:
+    MACOSX_DEPLOYMENT_TARGET: "14.0"
+    SWIFT_VERSION: "5.0"
+    CODE_SIGNING_ALLOWED: NO
+targets:
+  QARunner:
+    type: application
+    platform: macOS
+    sources:
+      - QARunner.swift
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: app.cairo.qa.runner
+  CairoUITests:
+    type: bundle.ui-testing
+    platform: macOS
+    sources:
+      - CairoUITests.swift
+    dependencies:
+      - target: QARunner
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.cairo.qa.tests
+        TEST_TARGET_NAME: QARunner
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: ""
+        BUNDLE_LOADER: ""
+schemes:
+  CairoQA:
+    build:
+      targets:
+        QARunner: all
+        CairoUITests: [test]
+    test:
+      targets:
+        - CairoUITests

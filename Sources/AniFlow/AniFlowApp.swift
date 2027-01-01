@@ -21,6 +21,7 @@ import AppKit
             demoWindow = window
             window.center()
             window.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
             return
         }
         NSApp.setActivationPolicy(.accessory)
@@ -375,6 +376,7 @@ struct MainView: View {
             .shadow(color: look.style.accent.opacity(toastMenuOpen || toastHover ? 0.7 : 0), radius: 8))
         .onHover { hovered in withAnimation(.easeOut(duration: 0.12)) { toastHover = hovered } }
         .accessibilityLabel(toastMenuOpen ? "Close Cairo menu" : "Open Cairo menu")
+        .accessibilityIdentifier("qa.launcher")
         .help("Cairo quick menu")
     }
     private var searchControl: some View {
@@ -471,6 +473,7 @@ struct MainView: View {
                         }
                             .frame(width: 42, height: 42)
                             .foregroundStyle(toastMenuSelection == destination.title ? look.style.accent : look.style.foreground)
+                            .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
                     .background(.regularMaterial, in: Circle())
@@ -485,6 +488,7 @@ struct MainView: View {
                     }
                     .help(destination.title)
                     .accessibilityLabel(destination.title)
+                    .accessibilityIdentifier("qa.quick.\(destination.title)")
                 }
                 SupportCoffeeButton(compact: true)
                     .help("Buy me a coffee")
@@ -503,6 +507,7 @@ struct MainView: View {
                             .font(.system(size: 13, weight: .medium))
                             .frame(width: 154, alignment: .leading)
                             .padding(.horizontal, 10).padding(.vertical, 9)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .contentShape(Rectangle())
@@ -512,6 +517,7 @@ struct MainView: View {
                         in: RoundedRectangle(cornerRadius: 8)
                     )
                     .help(item.title)
+                    .accessibilityIdentifier("qa.submenu.\(item.title)")
                 }
             }
             .padding(7)
@@ -529,10 +535,9 @@ struct MainView: View {
                     }
                     .buttonStyle(.plain)
                     SettingsView(startPage: selectedSettingsPage, embeddedInToast: true,
-                                 embeddedWidth: max(380, min(620, mode.menuSize.width - 480)),
-                                 embeddedHeight: min(540, mode.menuSize.height - 100))
-                        .frame(width: max(380, min(620, mode.menuSize.width - 480)),
-                               height: min(540, mode.menuSize.height - 100))
+                                 embeddedWidth: toastSettingsWidth,
+                                 embeddedHeight: toastSettingsHeight)
+                        .frame(width: toastSettingsWidth, height: toastSettingsHeight)
                 }
                 .padding(12)
                 .background(look.style.base.opacity(0.96), in: RoundedRectangle(cornerRadius: 18))
@@ -556,6 +561,8 @@ struct MainView: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Cairo quick menu")
     }
+    private var toastSettingsWidth: CGFloat { max(380, min(620, mode.menuSize.width - 480)) }
+    private var toastSettingsHeight: CGFloat { max(360, min(500, mode.menuSize.height - 155)) }
     private var toastSubmenuItems: [(title: String, icon: String, action: () -> Void)] {
         switch toastMenuSelection {
         case "Anime": return [

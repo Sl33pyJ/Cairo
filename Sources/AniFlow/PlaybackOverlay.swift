@@ -121,6 +121,7 @@ struct PlaybackSurface: View {
                             } label: {
                                 KairoMark(color: accent)
                                     .frame(width: 26, height: 26).frame(width: 50, height: 50)
+                                    .contentShape(Circle())
                             }
                             .buttonStyle(.plain)
                             .contentShape(Circle())
@@ -131,6 +132,7 @@ struct PlaybackSurface: View {
                                     radius: toastHovered || visibility.menuOpen ? 12 : 0)
                             .onHover { toastHovered = $0; if $0 { interact() } }
                             .accessibilityLabel("Playback settings").help("Video, audio and subtitle settings")
+                            .accessibilityIdentifier("qa.player.settings")
                             transport(width: geometry.size.width)
                             if let interval = activeSkip {
                                 Button(interval.skipType == "op" ? "Skip intro" : "Skip outro") {
@@ -217,7 +219,7 @@ struct PlaybackSurface: View {
             arrangement {
                 ForEach(Array(categories.enumerated()), id: \.offset) { index, name in
                     Button { category = name; interact() } label: {
-                        Image(systemName: symbols[index]).frame(width: 42, height: 42)
+                        Image(systemName: symbols[index]).frame(width: 42, height: 42).contentShape(Circle())
                     }
                     .buttonStyle(.plain)
                     .contentShape(Circle())
@@ -230,6 +232,7 @@ struct PlaybackSurface: View {
                     .allowsHitTesting(index < revealedMenuItems)
                     .onHover { hoveredCategory = $0 ? name : nil }
                     .accessibilityLabel(name).help(name)
+                    .accessibilityIdentifier("qa.player.category.\(name)")
                 }
             }
             .padding(.trailing, layout == "Fan" ? 16 : 0)

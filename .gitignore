@@ -23,3 +23,5 @@ __pycache__/
 linux/dist/
 linux/.venv/
 linux/.vm-setup.sh
+QA/.build/
+QA/CairoQAHarness.xcodeproj/
